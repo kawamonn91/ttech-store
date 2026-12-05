@@ -12,7 +12,7 @@ vi.mock("@/lib/developer", async (orig) => {
   return { ...actual, requireUser: async () => guard(), requireDeveloper: async () => guard() };
 });
 const r2 = vi.hoisted(() => ({
-  headObject: vi.fn(), copyObject: vi.fn(), deleteObject: vi.fn(), presignUpload: vi.fn(async (k: string) => `https://r2.example/${k}?sig=1`),
+  headObject: vi.fn(), copyObject: vi.fn(), deleteObject: vi.fn(), putObject: vi.fn(), presignUpload: vi.fn(async (k: string) => `https://r2.example/${k}?sig=1`),
 }));
 vi.mock("@/lib/r2", async (orig) => ({ ...(await orig<typeof import("@/lib/r2")>()), ...r2 }));
 const dispatch = vi.hoisted(() => ({ dispatchScan: vi.fn() }));
@@ -382,6 +382,14 @@ describe("アイコン・スクリーンショット(/api/developer/apps/:id/med
     if (data) form.set("file", new File([new Uint8Array(data)], "x.png", { type: "image/png" }));
     return postMedia(new Request("http://localhost/api", { method: "POST", body: form }), ctx(id));
   };
+  // 画像は R2(media/app-media/<パス>)に置く
+  const key = (path: string) => `media/app-media/${path}`;
+  const puts = () => r2.putObject.mock.calls as unknown as [string, Buffer, string][];
+  const deletedKeys = () => r2.deleteObject.mock.calls.map((c) => c[0] as string);
+  beforeEach(() => {
+    r2.putObject.mockReset().mockResolvedValue(undefined);
+    r2.deleteObject.mockReset().mockResolvedValue(undefined);
+  });
   const setup = (app: unknown = { ...OWN_APP, icon_path: `${APP_ID}/icon-1.png`, screenshots: [] }) =>
     fakes({ results: { "apps.select": { data: app }, "apps.update": { error: null } } });
 
@@ -390,23 +398,23 @@ describe("アイコン・スクリーンショット(/api/developer/apps/:id/med
     login(fake);
     const res = await upload("icon", await png(300, 300));
     expect(res.status).toBe(200);
-    const up = fake.storageCalls.find((c) => c.op === "upload")!;
-    expect(up.bucket).toBe("app-media");
-    expect(up.paths[0]).toMatch(new RegExp(`^${APP_ID}/icon-\\d+\\.png$`));
-    const meta = await sharp(up.body as Buffer).metadata();
+    const [putKey, body, type] = puts()[0];
+    expect(putKey).toMatch(new RegExp(`^media/app-media/${APP_ID}/icon-[0-9]+[.]png$`));
+    expect(type).toBe("image/png");
+    const meta = await sharp(body).metadata();
     expect([meta.format, meta.width, meta.height]).toEqual(["png", 512, 512]);
-    expect(fake.callsTo("apps", "update")[0].payload).toEqual({ icon_path: up.paths[0] });
-    expect(fake.storageCalls.find((c) => c.op === "remove")!.paths).toEqual([`${APP_ID}/icon-1.png`]);
+    expect(fake.callsTo("apps", "update")[0].payload).toEqual({ icon_path: putKey.replace("media/app-media/", "") });
+    expect(deletedKeys()).toEqual([key(`${APP_ID}/icon-1.png`)]);
   });
 
   it("スクリーンショット: 長辺1600pxまでに縮小して、既存の一覧に追加する。上限(8枚)を超えると 409", async () => {
     const fake = setup({ ...OWN_APP, icon_path: null, screenshots: [`${APP_ID}/screenshot-1.png`] });
     login(fake);
     expect((await upload("screenshot", await png(1080, 2400))).status).toBe(200);
-    const up = fake.storageCalls.find((c) => c.op === "upload")!;
-    const meta = await sharp(up.body as Buffer).metadata();
+    const [putKey, body] = puts()[0];
+    const meta = await sharp(body).metadata();
     expect(Math.max(meta.width!, meta.height!)).toBe(1600);
-    expect(fake.callsTo("apps", "update")[0].payload).toEqual({ screenshots: [`${APP_ID}/screenshot-1.png`, up.paths[0]] });
+    expect(fake.callsTo("apps", "update")[0].payload).toEqual({ screenshots: [`${APP_ID}/screenshot-1.png`, putKey.replace("media/app-media/", "")] });
 
     const full = Array.from({ length: 8 }, (_, i) => `${APP_ID}/screenshot-${i}.png`);
     login(setup({ ...OWN_APP, icon_path: null, screenshots: full }));
@@ -420,7 +428,8 @@ describe("アイコン・スクリーンショット(/api/developer/apps/:id/med
     expect((await upload("icon", await png(600, 200))).status).toBe(400);
     const huge = await upload("screenshot", Buffer.alloc(3 * 1024 * 1024 + 1));
     expect(huge.status).toBe(413);
-    expect(fake.storageCalls.filter((c) => c.op === "upload")).toHaveLength(0);
+    expect(puts()).toHaveLength(0);
+    void fake;
   });
 
   it("形式の違うリクエスト・他人のアプリ・停止されたアプリは拒否する", async () => {
@@ -440,7 +449,7 @@ describe("アイコン・スクリーンショット(/api/developer/apps/:id/med
     const del = (p: string) => deleteMedia(new Request("http://localhost/api", { method: "DELETE", body: JSON.stringify({ path: p }) }), ctx(APP_ID));
     expect((await del(path)).status).toBe(200);
     expect(fake.callsTo("apps", "update")[0].payload).toEqual({ screenshots: [`${APP_ID}/screenshot-2.png`] });
-    expect(fake.storageCalls.find((c) => c.op === "remove")!.paths).toEqual([path]);
+    expect(deletedKeys()).toEqual([key(path)]);
     // 他のアプリのフォルダ・一覧にない画像は、削除できない
     expect((await del("cccccccc-cccc-cccc-cccc-cccccccccccc/screenshot-1.png")).status).toBe(404);
     expect((await del(`${APP_ID}/not-listed.png`)).status).toBe(404);
