@@ -47,6 +47,11 @@ jobs:
         with:
           node-version: 22
       - run: node --test "workers/scan/*.test.mjs"
+      - name: PR 検証・Jira 連携スクリプトの自己テスト
+        run: |
+          python3 .github/scripts/pr-format.py --self-test
+          python3 .github/scripts/followups.py --self-test
+          python3 .github/scripts/jira-status.py --self-test
 
   android:
     name: Store app (unit tests / assemble)
