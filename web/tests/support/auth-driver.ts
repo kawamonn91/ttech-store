@@ -27,6 +27,7 @@ export function authDriver(opts: SupabaseAuthOptions): AuthDriver {
   throw new Error(`未対応の AUTH_DRIVER: ${name}`);
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
 async function call(url: string, init: RequestInit & { apikey: string; token?: string; json?: unknown }): Promise<any> {
   const headers: Record<string, string> = { apikey: init.apikey, "Content-Type": "application/json" };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
@@ -75,6 +76,7 @@ export function supabaseAuthDriver({ url, anonKey, serviceRoleKey }: SupabaseAut
       const token = await passwordToken(c);
       if (!opts?.aal2) return token;
       const user = await call(`${auth}/user`, { method: "GET", apikey: anonKey, token });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
       const factor = (user.factors ?? []).find((f: any) => f.factor_type === "totp" && f.status === "verified");
       if (!factor) throw new Error("TOTP が登録されていません");
       return verifyTotp(token, factor.id, c.totpSecret!);

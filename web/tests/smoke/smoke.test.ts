@@ -29,6 +29,7 @@ const admin = { email: env.SMOKE_ADMIN_EMAIL, password: env.SMOKE_ADMIN_PASSWORD
 async function get(p: string, headers: Record<string, string> = {}) {
   const res = await fetch(p.startsWith("http") ? p : `${SITE}${p}`, { headers, redirect: "manual" });
   const text = await res.text();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
   let json: any = null;
   try { json = JSON.parse(text); } catch { /* HTML */ }
   return { status: res.status, json };

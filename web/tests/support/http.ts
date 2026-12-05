@@ -56,6 +56,7 @@ export interface ApiOptions {
   redirect?: RequestRedirect;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
 export interface ApiResult { status: number; json: any; text: string; headers: Headers }
 
 export async function api(path: string, opts: ApiOptions = {}): Promise<ApiResult> {
@@ -74,6 +75,7 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<ApiResul
   }
   const res = await fetch(`${BASE_URL}${path}`, { method: opts.method ?? "GET", headers, body, redirect: opts.redirect ?? "manual" });
   const text = await res.text();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
   let json: any = null;
   try { json = text ? JSON.parse(text) : null; } catch { json = null; }
   return { status: res.status, json, text, headers: res.headers };
