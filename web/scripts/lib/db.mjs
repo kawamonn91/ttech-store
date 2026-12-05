@@ -14,13 +14,20 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, (v) => Number(v));
 
 let pool = null;
 
-function getPool(env = process.env) {
-  if (pool) return pool;
+/** DATABASE_URL を返す。旧クラウド Supabase を指していたら止める(本番へ勝手に切り替えない) */
+export function databaseUrl(env = process.env) {
   const url = need(env, "DATABASE_URL");
   const parsed = new URL(url);
   if (parsed.hostname.includes(LEGACY_SUPABASE_HOST.split(".")[0]) && !env.ALLOW_LEGACY_SUPABASE) {
     throw new Error("[誤登録防止ガード] 旧クラウド Supabase の DB に接続しようとしています。TTECH_ENV_FILE を確認してください。");
   }
+  return url;
+}
+
+function getPool(env = process.env) {
+  if (pool) return pool;
+  const url = databaseUrl(env);
+  const parsed = new URL(url);
   console.log(`🗄  DB: ${parsed.hostname}:${parsed.port || 5432}`);
   pool = new pg.Pool({ connectionString: url, max: 2, options: "-c TimeZone=UTC" });
   return pool;

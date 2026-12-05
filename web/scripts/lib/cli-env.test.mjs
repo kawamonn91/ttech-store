@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LEGACY_SUPABASE_HOST, loadEnvLocal } from "./cli-env.mjs";
-import { SupabaseAdmin } from "./supabase-admin.mjs";
+import { databaseUrl } from "./db.mjs";
 
 describe("loadEnvLocal", () => {
   afterEach(() => {
@@ -34,26 +34,23 @@ describe("loadEnvLocal", () => {
   });
 });
 
-describe("SupabaseAdmin.fromEnv", () => {
-  const key = "test-key";
+describe("databaseUrl(DB の接続先の確認)", () => {
+  const legacy = `postgres://postgres:x@db.${LEGACY_SUPABASE_HOST}:5432/postgres`;
 
   it("旧クラウド Supabase を指していたらエラーで止める(本番へ勝手に切り替えない)", () => {
-    expect(() =>
-      SupabaseAdmin.fromEnv({ NEXT_PUBLIC_SUPABASE_URL: `https://${LEGACY_SUPABASE_HOST}`, SUPABASE_SERVICE_ROLE_KEY: key }),
-    ).toThrow("誤登録防止ガード");
+    expect(() => databaseUrl({ DATABASE_URL: legacy })).toThrow("誤登録防止ガード");
   });
 
   it("ALLOW_LEGACY_SUPABASE を付ければ旧環境にもつなげる", () => {
-    const db = SupabaseAdmin.fromEnv({
-      NEXT_PUBLIC_SUPABASE_URL: `https://${LEGACY_SUPABASE_HOST}`,
-      SUPABASE_SERVICE_ROLE_KEY: key,
-      ALLOW_LEGACY_SUPABASE: "1",
-    });
-    expect(db.url).toBe(`https://${LEGACY_SUPABASE_HOST}`);
+    expect(databaseUrl({ DATABASE_URL: legacy, ALLOW_LEGACY_SUPABASE: "1" })).toBe(legacy);
   });
 
-  it("本番の接続先はそのまま使う", () => {
-    const db = SupabaseAdmin.fromEnv({ NEXT_PUBLIC_SUPABASE_URL: "https://store.kawamonn.com", SUPABASE_SERVICE_ROLE_KEY: key });
-    expect(db.url).toBe("https://store.kawamonn.com");
+  it("トンネルの接続先はそのまま使う", () => {
+    const url = "postgres://ttech_web:x@127.0.0.1:54329/postgres";
+    expect(databaseUrl({ DATABASE_URL: url })).toBe(url);
+  });
+
+  it("DATABASE_URL が無ければエラー", () => {
+    expect(() => databaseUrl({})).toThrow();
   });
 });

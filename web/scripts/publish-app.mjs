@@ -17,7 +17,7 @@
 // (TypeScript側から直接importできないための重複。ロジックを変えたら両方直すこと。
 //  対応するテストは web/src/lib/scan.test.ts と、このファイル用の scripts/publish-app.test.mjs)。
 //
-// DB には DATABASE_URL で直接つなぐ(scripts/lib/db.mjs)。APK は R2、画像などは Storage。
+// DB には DATABASE_URL で直接つなぐ(scripts/lib/db.mjs)。APK と画像は R2。
 // 本番に公開するとき: Import-Module web\scripts\ops\ops.psm1; Start-DbTunnel を先に実行し、
 //   $env:TTECH_ENV_FILE = ".env.prod.local" で実行する(DATABASE_URL はトンネルの 127.0.0.1:54329 を向く)
 

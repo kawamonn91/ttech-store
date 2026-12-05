@@ -11,7 +11,7 @@ import path from "node:path";
 import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
 import { closeDb, withService } from "./lib/db.mjs";
 import { appBySlug, updateRow } from "./lib/store-db.mjs";
-import { SupabaseAdmin } from "./lib/supabase-admin.mjs";
+import { mediaKey, R2 } from "./lib/r2.mjs";
 
 const MAX_SCREENSHOTS = 8; // web/src/lib/app-rules.ts の DEVELOPER_LIMITS.maxScreenshots と同じ
 
@@ -21,17 +21,17 @@ async function main() {
   const slug = need(args, "slug");
   const imagePath = need(args, "image");
 
-  const storage = SupabaseAdmin.fromEnv();
+  const r2 = new R2(process.env);
   const app = await withService((c) => appBySlug(c, slug, ["id", "name", "screenshots"]));
 
   const objectPath = `${app.id}/screenshot-${Date.now()}.png`;
-  await storage.upload("app-media", objectPath, readFileSync(path.resolve(imagePath)), "image/png");
+  await r2.put(mediaKey("app-media", objectPath), readFileSync(path.resolve(imagePath)), "image/png");
 
   const existing = app.screenshots ?? [];
   const shots = [...(args.reset ? [] : existing), objectPath].slice(0, MAX_SCREENSHOTS);
   await withService((c) => updateRow(c, "apps", { id: app.id }, { screenshots: shots }));
   if (args.reset && existing.length > 0) {
-    await storage.remove("app-media", existing);
+    for (const old of existing) await r2.delete(mediaKey("app-media", old));
     console.log(`前のスクリーンショットを ${existing.length} 枚消しました`);
   }
 
