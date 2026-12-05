@@ -3,22 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { safeNextPath } from "@/lib/redirect";
-import { browserClient } from "@/lib/supabase-browser";
+import { authClient, mfaState, verifyTotp } from "@/lib/auth-client";
 
 type Step = "loading" | "password" | "totp";
 
 /** ログイン中かつ2段階認証(TOTP)が必要な状態かを確認する */
 async function needsStepUp(): Promise<boolean> {
-  const supabase = browserClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return false;
-  const { data: factors } = await supabase.auth.mfa.listFactors();
-  const hasVerifiedTotp = (factors?.totp ?? []).some((f) => f.status === "verified");
-  if (!hasVerifiedTotp) return false;
-  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  return aal?.currentLevel !== "aal2";
+  const state = await mfaState();
+  return Boolean(state?.factor) && state?.aal !== "aal2";
 }
 
 function AdminLoginForm() {
@@ -40,7 +32,7 @@ function AdminLoginForm() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error } = await browserClient().auth.signInWithPassword({ email, password });
+    const { error } = await authClient.signIn.email({ email, password });
     setBusy(false);
     if (error) {
       setError("メールアドレスまたはパスワードが正しくありません");
@@ -58,18 +50,16 @@ function AdminLoginForm() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const supabase = browserClient();
-    const { data: factors } = await supabase.auth.mfa.listFactors();
-    const factor = factors?.totp?.find((f) => f.status === "verified");
+    const factor = (await mfaState())?.factor;
     if (!factor) {
       setError("認証アプリが設定されていません");
       setBusy(false);
       return;
     }
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+    const result = await verifyTotp(factor.id, code);
     setBusy(false);
-    if (error) {
-      setError("確認コードが正しくありません");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     router.push(next);
