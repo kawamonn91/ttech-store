@@ -14,6 +14,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+describe("R2_ENDPOINT(テスト用の接続先)", () => {
+  it("設定したときは、その接続先の /<bucket>/<key> になる", async () => {
+    vi.stubEnv("R2_ENDPOINT", "http://127.0.0.1:59000/");
+    const url = new URL(await presignDownload("apk/app-1/rel-1.apk"));
+    expect(url.origin).toBe("http://127.0.0.1:59000");
+    expect(url.pathname).toBe("/ttech-store-apk/apk/app-1/rel-1.apk");
+  });
+
+  it("未設定のときは本物の R2 の URL になる", async () => {
+    vi.stubEnv("R2_ENDPOINT", "");
+    const url = new URL(await presignDownload("apk/app-1/rel-1.apk"));
+    expect(url.origin).toBe("https://acct123.r2.cloudflarestorage.com");
+  });
+});
+
 describe("presignDownload", () => {
   it("期限付き・署名付きの R2 URL を返す", async () => {
     const url = new URL(await presignDownload("apk/app-1/rel-1.apk"));

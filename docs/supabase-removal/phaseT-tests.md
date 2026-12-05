@@ -628,11 +628,11 @@ git -C C:\dev\appstore push origin main
 
 | ステップ | 日付 | 結果・メモ |
 |---|---|---|
-| T-0 | | マージ前の main: `` |
-| T-1 | | |
-| T-2 | | |
-| T-3 | | |
-| T-4 | | |
+| T-0 | 2026-12-05 | マージ前の main: `79f78c5` |
+| T-1 | 2026-12-05 | 合格。`.env.cloud.local` に退避、`.env.prod.local` に `DEPLOY_SSH`・`DEPLOY_DIR` あり |
+| T-2 | 2026-12-05 | 合格。Supabase CLI 3.5.0。`stack:status` は JSON で出る(API_URL・DB_URL あり)。ローカルの DB は config.toml のとおり PostgreSQL 17(本番は 15.8) |
+| T-3 | 2026-12-05 | 合格。`supabase status -o env` のキー名は手順書のとおり |
+| T-4 | 2026-12-05 | 合格。typecheck・単体テスト 361件 |
 | T-5 | | |
 | T-6 | | |
 | T-7 | | PROD_DB_CONTAINER= / PROD_DB_SUPERUSER= / DEPLOY_ENV_FILE は .env.prod.local に記録済みか |

@@ -9,7 +9,14 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "publish-app": "node scripts/publish-app.mjs"
+    "publish-app": "node scripts/publish-app.mjs",
+    "stack:start": "supabase start --workdir .. -x edge-runtime,imgproxy,logflare,vector,studio,mailpit,realtime,supavisor",
+    "stack:stop": "supabase stop --workdir ..",
+    "stack:status": "supabase status --workdir ..",
+    "test:db": "supabase db reset --workdir .. && supabase test db --workdir ..",
+    "test:api": "vitest run --config vitest.api.config.ts",
+    "test:smoke": "vitest run --config vitest.smoke.config.ts",
+    "local-env": "node scripts/write-local-env.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0",
@@ -25,10 +32,14 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
+    "otplib": "^13.6.0",
+    "pg": "^8.23.1",
+    "supabase": "^3.5.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3"

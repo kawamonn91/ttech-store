@@ -20,6 +20,8 @@ export const env = {
   r2AccessKeyId: () => required("R2_ACCESS_KEY_ID"),
   r2SecretAccessKey: () => required("R2_SECRET_ACCESS_KEY"),
   r2Bucket: () => required("R2_BUCKET"),
+  /** テスト用: R2 の代わりにつなぐ S3 互換の接続先(例: http://127.0.0.1:59000)。本番では設定しない */
+  r2Endpoint: () => process.env.R2_ENDPOINT?.replace(/\/+$/, "") || null,
 
   /** GitHub Actions(APK検査)からの結果通知を検証する共有シークレット */
   scanWebhookSecret: () => required("SCAN_WEBHOOK_SECRET"),

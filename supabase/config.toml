@@ -19,5 +19,10 @@ sql_paths = ["./seed.sql"]
 enabled = true
 site_url = "http://localhost:3000"
 
+# 本番と同じく、管理者の2段階認証(TOTP)を登録・確認できるようにする(API テストで使う)
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
 [storage]
 enabled = true
