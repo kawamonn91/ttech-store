@@ -28,7 +28,7 @@ class AdminContainer(context: Context) {
         .build()
 
     val auth = AuthRepository(
-        api = SupabaseAuthApi(http, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
+        api = SupabaseAuthApi(http, BuildConfig.AUTH_BASE),
         store = KeystoreSessionStore(context),
     )
 

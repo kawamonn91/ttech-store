@@ -20,7 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 class AuthApiException(message: String, val status: Int = 0) : Exception(message)
 
-/** Supabase Auth が返す、ログイン成功時の応答 */
+/** ログインの API(GoTrue と同じ形)が返す、ログイン成功時の応答 */
 @Serializable
 data class AuthTokens(
     val access_token: String,
@@ -56,23 +56,25 @@ fun AuthTokens.toSession(nowEpochSec: Long): Session {
     )
 }
 
-/** Supabase Auth(GoTrue)のREST。SDKは使わず OkHttp で直接呼ぶ(ストアアプリと同じ方針) */
+/**
+ * ログインの API。パス・本文・応答は Supabase Auth(GoTrue)と同じ形で、呼び先はストアの Web
+ * (`{authBase}` = https://store.kawamonn.com/api/v1/auth/)。SDKは使わず OkHttp で直接呼ぶ(ストアアプリと同じ方針)
+ */
 class SupabaseAuthApi(
     private val client: OkHttpClient,
-    private val supabaseUrl: String,
-    private val anonKey: String,
+    private val authBase: String,
 ) : AuthApi {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     override suspend fun signInWithPassword(email: String, password: String): AuthTokens =
-        tokens(post("auth/v1/token?grant_type=password", buildJsonObject { put("email", email); put("password", password) }.toString(), null))
+        tokens(post("token?grant_type=password", buildJsonObject { put("email", email); put("password", password) }.toString(), null))
 
     override suspend fun refresh(refreshToken: String): AuthTokens =
-        tokens(post("auth/v1/token?grant_type=refresh_token", buildJsonObject { put("refresh_token", refreshToken) }.toString(), null))
+        tokens(post("token?grant_type=refresh_token", buildJsonObject { put("refresh_token", refreshToken) }.toString(), null))
 
     override suspend fun listTotpFactors(accessToken: String): List<TotpFactor> {
-        val obj = parse(get("auth/v1/user", accessToken))
+        val obj = parse(get("user", accessToken))
         val factors = obj["factors"] as? JsonArray ?: return emptyList()
         return factors.mapNotNull { element ->
             val f = element as? JsonObject ?: return@mapNotNull null
@@ -83,14 +85,14 @@ class SupabaseAuthApi(
     }
 
     override suspend fun challengeTotp(accessToken: String, factorId: String): String {
-        val obj = parse(post("auth/v1/factors/$factorId/challenge", "{}", accessToken))
+        val obj = parse(post("factors/$factorId/challenge", "{}", accessToken))
         return (obj["id"] as? JsonPrimitive)?.contentOrNull ?: throw AuthApiException("サーバーの応答を解釈できませんでした")
     }
 
     override suspend fun verifyTotp(accessToken: String, factorId: String, challengeId: String, code: String): AuthTokens =
         tokens(
             post(
-                "auth/v1/factors/$factorId/verify",
+                "factors/$factorId/verify",
                 buildJsonObject { put("challenge_id", challengeId); put("code", code) }.toString(),
                 accessToken,
             ),
@@ -98,7 +100,7 @@ class SupabaseAuthApi(
 
     override suspend fun signOut(accessToken: String) {
         // サーバー側の失効に失敗しても、端末側のセッションはどのみち捨てるので致命的ではない
-        runCatching { post("auth/v1/logout", "{}", accessToken) }
+        runCatching { post("logout", "{}", accessToken) }
     }
 
     private fun tokens(text: String): AuthTokens = try {
@@ -116,9 +118,8 @@ class SupabaseAuthApi(
     private suspend fun post(path: String, body: String, accessToken: String?): String = withContext(Dispatchers.IO) {
         execute(
             Request.Builder()
-                .url("${supabaseUrl.trimEnd('/')}/$path")
-                .header("apikey", anonKey)
-                .header("Authorization", "Bearer ${accessToken ?: anonKey}")
+                .url("${authBase.trimEnd('/')}/$path")
+                .apply { if (accessToken != null) header("Authorization", "Bearer $accessToken") }
                 .post(body.toRequestBody(jsonType))
                 .build(),
         )
@@ -127,8 +128,7 @@ class SupabaseAuthApi(
     private suspend fun get(path: String, accessToken: String): String = withContext(Dispatchers.IO) {
         execute(
             Request.Builder()
-                .url("${supabaseUrl.trimEnd('/')}/$path")
-                .header("apikey", anonKey)
+                .url("${authBase.trimEnd('/')}/$path")
                 .header("Authorization", "Bearer $accessToken")
                 .get()
                 .build(),
