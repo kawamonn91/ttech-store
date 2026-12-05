@@ -94,3 +94,49 @@ export async function deleteObject(key: string): Promise<void> {
   const res = await undiciFetch(signed.url, { method: "DELETE", headers: Object.fromEntries(signed.headers), dispatcher: r2Agent });
   if (!res.ok && res.status !== 404) throw new Error(`R2 DELETE failed: ${res.status}`);
 }
+
+/** 画像などのキー。DB に入っているパス(例: "<appId>/icon-123.png")の前に、置き場ごとの接頭辞をつける */
+export function mediaKey(bucket: "app-media" | "diary-media", path: string): string {
+  return `media/${bucket}/${path}`;
+}
+
+/** サーバーから R2 に直接書く(画像など、サーバーが中身を持っているもの) */
+export async function putObject(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void> {
+  const signed = await client().sign(objectUrl(key).toString(), { method: "PUT", headers: { "Content-Type": contentType }, body: body as BodyInit });
+  const res = await undiciFetch(signed.url, { method: "PUT", headers: Object.fromEntries(signed.headers), body, dispatcher: r2Agent });
+  if (!res.ok) throw new Error(`R2 PUT failed: ${res.status}`);
+}
+
+/** R2 から読む。無ければ null */
+export async function getObject(key: string): Promise<{ body: ReadableStream<Uint8Array>; contentType: string | null; size: number | null } | null> {
+  const signed = await client().sign(objectUrl(key).toString(), { method: "GET" });
+  const res = await undiciFetch(signed.url, { method: "GET", headers: Object.fromEntries(signed.headers), dispatcher: r2Agent });
+  if (res.status === 404) return null;
+  if (!res.ok || !res.body) throw new Error(`R2 GET failed: ${res.status}`);
+  const length = res.headers.get("content-length");
+  return { body: res.body as ReadableStream<Uint8Array>, contentType: res.headers.get("content-type"), size: length === null ? null : Number(length) };
+}
+
+/** 接頭辞の下のキーをすべて返す(ListObjectsV2。1000件ずつ続きを読む) */
+export async function listKeys(prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let token: string | null = null;
+  do {
+    const url = new URL(objectUrl("").toString().replace(/\/$/, ""));
+    url.searchParams.set("list-type", "2");
+    url.searchParams.set("prefix", prefix);
+    if (token) url.searchParams.set("continuation-token", token);
+    const signed = await client().sign(url.toString(), { method: "GET" });
+    const res = await undiciFetch(signed.url, { method: "GET", headers: Object.fromEntries(signed.headers), dispatcher: r2Agent });
+    if (!res.ok) throw new Error(`R2 LIST failed: ${res.status}`);
+    const xml = await res.text();
+    for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(unescapeXml(m[1]));
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? (xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? null) : null;
+    if (token) token = unescapeXml(token);
+  } while (token);
+  return keys;
+}
+
+function unescapeXml(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+}
