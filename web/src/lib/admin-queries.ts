@@ -1,21 +1,19 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { sanitizeQuery } from "./catalog";
-import { clampPage, displayNames, first } from "./db";
+import { asService, clampPage, displayNames, sql, type Db } from "./db";
+import type { DB } from "./db/schema";
 import { ModerationError } from "./moderation";
 import type { Finding } from "./policy";
+import { serviceClient } from "./supabase";
 
 /**
- * 管理アプリ向けの読み取り。service_role のクライアントを渡して使う
- * (呼び出し側が requireAdmin を通っていること)。返す形はそのまま管理アプリのJSONになる。
+ * 管理アプリ向けの読み取り。サーバーの権限(asService)で読むので、
+ * 呼び出し側が requireAdmin を通っていること。返す形はそのまま管理アプリのJSONになる。
  */
 
 const PHOTO_URL_TTL_SECONDS = 600;
 
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
-
-async function countRows(query: PromiseLike<{ count: number | null }>): Promise<number> {
-  return (await query).count ?? 0;
-}
 
 // ---------------------------------------------------------------- 概要
 
@@ -29,20 +27,21 @@ export interface OverviewDto {
   downloads: { total: number; last7d: number };
 }
 
-export async function getOverview(svc: SupabaseClient): Promise<OverviewDto> {
-  const head = (table: string) => svc.from(table).select("*", { count: "exact", head: true });
+export async function getOverview(): Promise<OverviewDto> {
+  const n = (query: (trx: Db) => Promise<{ count: number | string } | undefined>) => asService(async (trx) => Number((await query(trx))?.count ?? 0));
+  const all = sql<number>`count(*)`.as("count");
   const [total, new7d, banned, entries, diaryOpen, reviewOpen, devPending, relPending, published, dlTotal, dl7d] = await Promise.all([
-    countRows(head("profiles")),
-    countRows(head("profiles").gte("created_at", iso(7))),
-    countRows(head("profiles").not("banned_at", "is", null)),
-    countRows(head("diary_entries")),
-    countRows(head("diary_reports").eq("status", "open")),
-    countRows(head("review_reports").eq("resolved", false)),
-    countRows(head("developers").eq("status", "pending")),
-    countRows(head("app_releases").in("status", ["scanned", "approved"])),
-    countRows(head("apps").eq("status", "published").eq("admin_only", false)),
-    countRows(head("downloads")),
-    countRows(head("downloads").gte("created_at", iso(7))),
+    n((trx) => trx.selectFrom("profiles").select(all).executeTakeFirst()),
+    n((trx) => trx.selectFrom("profiles").select(all).where("created_at", ">=", iso(7)).executeTakeFirst()),
+    n((trx) => trx.selectFrom("profiles").select(all).where("banned_at", "is not", null).executeTakeFirst()),
+    n((trx) => trx.selectFrom("diary_entries").select(all).executeTakeFirst()),
+    n((trx) => trx.selectFrom("diary_reports").select(all).where("status", "=", "open").executeTakeFirst()),
+    n((trx) => trx.selectFrom("review_reports").select(all).where("resolved", "=", false).executeTakeFirst()),
+    n((trx) => trx.selectFrom("developers").select(all).where("status", "=", "pending").executeTakeFirst()),
+    n((trx) => trx.selectFrom("app_releases").select(all).where("status", "in", ["scanned", "approved"]).executeTakeFirst()),
+    n((trx) => trx.selectFrom("apps").select(all).where("status", "=", "published").where("admin_only", "=", false).executeTakeFirst()),
+    n((trx) => trx.selectFrom("downloads").select(all).executeTakeFirst()),
+    n((trx) => trx.selectFrom("downloads").select(all).where("created_at", ">=", iso(7)).executeTakeFirst()),
   ]);
   return {
     users: { total, new7d, banned },
@@ -72,18 +71,16 @@ export interface UserRowDto {
   reportsAgainst: number;
 }
 
-export async function listUsers(
-  svc: SupabaseClient,
-  opts: { q?: string; bannedOnly?: boolean; limit?: number; offset?: number },
-): Promise<{ items: UserRowDto[]; total: number }> {
-  const { data, error } = await svc.rpc("admin_list_users", {
-    p_q: opts.q ? sanitizeQuery(opts.q) : null,
-    p_banned_only: Boolean(opts.bannedOnly),
-    p_limit: opts.limit ?? 30,
-    p_offset: opts.offset ?? 0,
-  });
-  if (error) throw new Error(error.message);
-  const rows = (data ?? []) as Record<string, unknown>[];
+export async function listUsers(opts: { q?: string; bannedOnly?: boolean; limit?: number; offset?: number }): Promise<{ items: UserRowDto[]; total: number }> {
+  const q = opts.q ? sanitizeQuery(opts.q) : null;
+  const rows = await asService(
+    async (trx) =>
+      (
+        await sql<Record<string, unknown>>`select * from public.admin_list_users(p_q => ${q}, p_banned_only => ${Boolean(opts.bannedOnly)}, p_limit => ${opts.limit ?? 30}, p_offset => ${opts.offset ?? 0})`.execute(
+          trx,
+        )
+      ).rows,
+  );
   return {
     total: rows.length > 0 ? Number(rows[0].total) : 0,
     items: rows.map((r) => ({
@@ -103,24 +100,51 @@ export async function listUsers(
   };
 }
 
-export async function getUserDetail(svc: SupabaseClient, id: string) {
-  const [{ data: profile }, { data: authData }] = await Promise.all([
-    svc.from("profiles").select("id, display_name, role, banned_at, ban_reason, created_at").eq("id", id).maybeSingle(),
-    svc.auth.admin.getUserById(id),
+export async function getUserDetail(id: string) {
+  const [profile, authData] = await Promise.all([
+    asService((trx) => trx.selectFrom("profiles").select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"]).where("id", "=", id).executeTakeFirst()),
+    serviceClient().auth.admin.getUserById(id).then((r) => r.data),
   ]);
   if (!profile) throw new ModerationError("ユーザーが見つかりません", 404);
   const user = authData?.user;
 
+  const count = (query: (trx: Db) => Promise<{ count: number | string }>) => asService(async (trx) => Number((await query(trx)).count));
+  const countAll = { count: sql<number>`count(*)` };
   const [developer, diaryCount, reviewCount, reportsAgainstCount, reportsFiledCount, downloadCount, entries, reviews, reports] = await Promise.all([
-    svc.from("developers").select("status, name, contact_email, website, created_at").eq("user_id", id).maybeSingle(),
-    countRows(svc.from("diary_entries").select("*", { count: "exact", head: true }).eq("user_id", id)),
-    countRows(svc.from("reviews").select("*", { count: "exact", head: true }).eq("user_id", id)),
-    countRows(svc.from("diary_reports").select("*", { count: "exact", head: true }).eq("reported_user_id", id)),
-    countRows(svc.from("diary_reports").select("*", { count: "exact", head: true }).eq("reporter_id", id)),
-    countRows(svc.from("downloads").select("*", { count: "exact", head: true }).eq("user_id", id)),
-    svc.from("diary_entries").select("id, body, visibility, photo_path, created_at").eq("user_id", id).order("created_at", { ascending: false }).limit(10),
-    svc.from("reviews").select("id, rating, body, status, created_at, app:apps(name)").eq("user_id", id).order("created_at", { ascending: false }).limit(10),
-    svc.from("diary_reports").select("id, reason, detail, status, entry_body, created_at").eq("reported_user_id", id).order("created_at", { ascending: false }).limit(10),
+    asService((trx) => trx.selectFrom("developers").select(["status", "name", "contact_email", "website", "created_at"]).where("user_id", "=", id).executeTakeFirst()),
+    count((trx) => trx.selectFrom("diary_entries").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
+    count((trx) => trx.selectFrom("reviews").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
+    count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reported_user_id", "=", id).executeTakeFirstOrThrow()),
+    count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reporter_id", "=", id).executeTakeFirstOrThrow()),
+    count((trx) => trx.selectFrom("downloads").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
+    asService((trx) =>
+      trx.selectFrom("diary_entries").select(["id", "body", "visibility", "photo_path", "created_at"]).where("user_id", "=", id).orderBy("created_at", "desc").limit(10).execute(),
+    ),
+    asService((trx) =>
+      trx
+        .selectFrom("reviews")
+        .select((eb) => [
+          "reviews.id",
+          "reviews.rating",
+          "reviews.body",
+          "reviews.status",
+          "reviews.created_at",
+          jsonObjectFrom(eb.selectFrom("apps").select("apps.name").whereRef("apps.id", "=", "reviews.app_id")).as("app"),
+        ])
+        .where("reviews.user_id", "=", id)
+        .orderBy("reviews.created_at", "desc")
+        .limit(10)
+        .execute(),
+    ),
+    asService((trx) =>
+      trx
+        .selectFrom("diary_reports")
+        .select(["id", "reason", "detail", "status", "entry_body", "created_at"])
+        .where("reported_user_id", "=", id)
+        .orderBy("created_at", "desc")
+        .limit(10)
+        .execute(),
+    ),
   ]);
 
   return {
@@ -134,24 +158,24 @@ export async function getUserDetail(svc: SupabaseClient, id: string) {
     lastSignInAt: user?.last_sign_in_at ?? null,
     bannedAt: (profile.banned_at as string | null) ?? null,
     banReason: (profile.ban_reason as string | null) ?? null,
-    developer: developer.data
+    developer: developer
       ? {
-          status: developer.data.status as string,
-          name: developer.data.name as string,
-          contactEmail: developer.data.contact_email as string,
-          website: (developer.data.website as string | null) ?? null,
+          status: developer.status as string,
+          name: developer.name as string,
+          contactEmail: developer.contact_email as string,
+          website: (developer.website as string | null) ?? null,
         }
       : null,
     counts: { diaryEntries: diaryCount, reviews: reviewCount, reportsAgainst: reportsAgainstCount, reportsFiled: reportsFiledCount, downloads: downloadCount },
-    recentEntries: (entries.data ?? []).map((e) => ({
+    recentEntries: entries.map((e) => ({
       id: e.id as string,
       body: e.body as string,
       visibility: e.visibility as string,
       hasPhoto: Boolean(e.photo_path),
       createdAt: e.created_at as string,
     })),
-    recentReviews: (reviews.data ?? []).map((r) => {
-      const app = first(r.app);
+    recentReviews: reviews.map((r) => {
+      const app = r.app;
       return {
         id: r.id as string,
         rating: r.rating as number,
@@ -161,7 +185,7 @@ export async function getUserDetail(svc: SupabaseClient, id: string) {
         createdAt: r.created_at as string,
       };
     }),
-    reportsAgainst: (reports.data ?? []).map((r) => ({
+    reportsAgainst: reports.map((r) => ({
       id: r.id as string,
       reason: r.reason as string,
       detail: (r.detail as string | null) ?? null,
@@ -191,81 +215,96 @@ export interface ReportDto {
   contentLabel: string;
 }
 
-export async function listReports(svc: SupabaseClient, opts: { openOnly: boolean; limit?: number }): Promise<ReportDto[]> {
+export async function listReports(opts: { openOnly: boolean; limit?: number }): Promise<ReportDto[]> {
   const limit = opts.limit ?? 50;
 
-  let diaryQuery = svc
-    .from("diary_reports")
-    .select("id, reason, detail, status, entry_id, entry_body, reporter_id, reported_user_id, created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (opts.openOnly) diaryQuery = diaryQuery.eq("status", "open");
+  return asService(async (trx) => {
+    let diaryQuery = trx
+      .selectFrom("diary_reports")
+      .select(["id", "reason", "detail", "status", "entry_id", "entry_body", "reporter_id", "reported_user_id", "created_at"])
+      .orderBy("created_at", "desc")
+      .limit(limit);
+    if (opts.openOnly) diaryQuery = diaryQuery.where("status", "=", "open");
 
-  let reviewQuery = svc
-    .from("review_reports")
-    .select("id, reason, resolved, reporter_id, created_at, review:reviews(id, body, rating, user_id, app:apps(name))")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (opts.openOnly) reviewQuery = reviewQuery.eq("resolved", false);
+    let reviewQuery = trx
+      .selectFrom("review_reports")
+      .select((eb) => [
+        "review_reports.id",
+        "review_reports.reason",
+        "review_reports.resolved",
+        "review_reports.reporter_id",
+        "review_reports.created_at",
+        jsonObjectFrom(
+          eb
+            .selectFrom("reviews")
+            .select((eb2) => [
+              "reviews.id",
+              "reviews.body",
+              "reviews.rating",
+              "reviews.user_id",
+              jsonObjectFrom(eb2.selectFrom("apps").select("apps.name").whereRef("apps.id", "=", "reviews.app_id")).as("app"),
+            ])
+            .whereRef("reviews.id", "=", "review_reports.review_id"),
+        ).as("review"),
+      ])
+      .orderBy("review_reports.created_at", "desc")
+      .limit(limit);
+    if (opts.openOnly) reviewQuery = reviewQuery.where("review_reports.resolved", "=", false);
 
-  const [{ data: diary }, { data: review }] = await Promise.all([diaryQuery, reviewQuery]);
+    const diary = await diaryQuery.execute();
+    const review = await reviewQuery.execute();
 
-  // 報告された日記の投稿がまだ残っているか(削除済みなら「削除する」操作は不要)
-  const entryIds = (diary ?? []).map((r) => r.entry_id as string);
-  const { data: liveEntries } = entryIds.length
-    ? await svc.from("diary_entries").select("id").in("id", entryIds)
-    : { data: [] as { id: string }[] };
-  const live = new Set((liveEntries ?? []).map((e) => e.id as string));
+    // 報告された日記の投稿がまだ残っているか(削除済みなら「削除する」操作は不要)
+    const entryIds = diary.map((r) => r.entry_id).filter((v): v is string => Boolean(v));
+    const liveEntries = entryIds.length ? await trx.selectFrom("diary_entries").select("id").where("id", "in", entryIds).execute() : [];
+    const live = new Set(liveEntries.map((e) => e.id));
 
-  const reviews = (review ?? []).map((r) => {
-    const rv = first(r.review);
-    const app = first(rv?.app);
-    return { r, rv, app };
+    const reviews = review.map((r) => ({ r, rv: r.review, app: r.review?.app ?? null }));
+    const names = await displayNames(trx, [
+      ...diary.flatMap((r) => [r.reporter_id, r.reported_user_id]),
+      ...reviews.flatMap(({ r, rv }) => [r.reporter_id, rv?.user_id]),
+    ]);
+
+    const items: ReportDto[] = [
+      ...diary.map((r) => ({
+        kind: "diary" as const,
+        id: r.id as string,
+        createdAt: r.created_at as string,
+        reason: r.reason as string,
+        detail: (r.detail as string | null) ?? null,
+        status: r.status as string,
+        reporter: { id: r.reporter_id as string, name: names.get(r.reporter_id as string) ?? "(不明)" },
+        target: {
+          userId: (r.reported_user_id as string | null) ?? null,
+          name: (r.reported_user_id && names.get(r.reported_user_id as string)) || "(削除済み)",
+        },
+        body: (r.entry_body as string | null) ?? "",
+        contentId: r.entry_id && live.has(r.entry_id) ? r.entry_id : null,
+        contentLabel: "ひとこと日記の投稿",
+      })),
+      ...reviews.map(({ r, rv, app }) => ({
+        kind: "review" as const,
+        id: String(r.id),
+        createdAt: r.created_at as string,
+        reason: r.reason as string,
+        detail: null,
+        status: r.resolved ? "resolved" : "open",
+        reporter: { id: r.reporter_id as string, name: names.get(r.reporter_id as string) ?? "(不明)" },
+        target: { userId: (rv?.user_id as string | undefined) ?? null, name: (rv?.user_id && names.get(rv.user_id as string)) || "(不明)" },
+        body: (rv?.body as string | undefined) ?? "",
+        contentId: (rv?.id as string | undefined) ?? null,
+        contentLabel: `アプリのレビュー(${(app?.name as string | undefined) ?? "不明なアプリ"}・★${rv?.rating ?? "-"})`,
+      })),
+    ];
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
   });
-  const names = await displayNames(svc, [
-    ...(diary ?? []).flatMap((r) => [r.reporter_id as string, r.reported_user_id as string | null]),
-    ...reviews.flatMap(({ r, rv }) => [r.reporter_id as string, rv?.user_id as string | undefined]),
-  ]);
-
-  const items: ReportDto[] = [
-    ...(diary ?? []).map((r) => ({
-      kind: "diary" as const,
-      id: r.id as string,
-      createdAt: r.created_at as string,
-      reason: r.reason as string,
-      detail: (r.detail as string | null) ?? null,
-      status: r.status as string,
-      reporter: { id: r.reporter_id as string, name: names.get(r.reporter_id as string) ?? "(不明)" },
-      target: {
-        userId: (r.reported_user_id as string | null) ?? null,
-        name: (r.reported_user_id && names.get(r.reported_user_id as string)) || "(削除済み)",
-      },
-      body: (r.entry_body as string | null) ?? "",
-      contentId: live.has(r.entry_id as string) ? (r.entry_id as string) : null,
-      contentLabel: "ひとこと日記の投稿",
-    })),
-    ...reviews.map(({ r, rv, app }) => ({
-      kind: "review" as const,
-      id: String(r.id),
-      createdAt: r.created_at as string,
-      reason: r.reason as string,
-      detail: null,
-      status: r.resolved ? "resolved" : "open",
-      reporter: { id: r.reporter_id as string, name: names.get(r.reporter_id as string) ?? "(不明)" },
-      target: { userId: (rv?.user_id as string | undefined) ?? null, name: (rv?.user_id && names.get(rv.user_id as string)) || "(不明)" },
-      body: (rv?.body as string | undefined) ?? "",
-      contentId: (rv?.id as string | undefined) ?? null,
-      contentLabel: `アプリのレビュー(${(app?.name as string | undefined) ?? "不明なアプリ"}・★${rv?.rating ?? "-"})`,
-    })),
-  ];
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
 }
 
 // ---------------------------------------------------------------- ひとこと日記の投稿
 
-async function signedPhotoUrls(svc: SupabaseClient, paths: string[]): Promise<Map<string, string>> {
+async function signedPhotoUrls(paths: string[]): Promise<Map<string, string>> {
   if (paths.length === 0) return new Map();
-  const { data } = await svc.storage.from("diary-media").createSignedUrls(paths, PHOTO_URL_TTL_SECONDS);
+  const { data } = await serviceClient().storage.from("diary-media").createSignedUrls(paths, PHOTO_URL_TTL_SECONDS);
   return new Map((data ?? []).filter((d) => d.path && d.signedUrl).map((d) => [d.path as string, d.signedUrl as string]));
 }
 
@@ -280,27 +319,22 @@ export interface DiaryEntryDto {
   photoUrl: string | null;
 }
 
-export async function listDiaryEntries(
-  svc: SupabaseClient,
-  opts: { q?: string; userId?: string; limit?: number; offset?: number },
-): Promise<DiaryEntryDto[]> {
+export async function listDiaryEntries(opts: { q?: string; userId?: string; limit?: number; offset?: number }): Promise<DiaryEntryDto[]> {
   const { limit, offset } = clampPage(opts);
-  let query = svc
-    .from("diary_entries")
-    .select("id, user_id, body, visibility, photo_path, created_at")
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
-  if (opts.userId) query = query.eq("user_id", opts.userId);
   const q = opts.q ? sanitizeQuery(opts.q) : "";
-  if (q) query = query.ilike("body", `%${q}%`);
-
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  const rows = data ?? [];
-  const [names, urls] = await Promise.all([
-    displayNames(svc, rows.map((r) => r.user_id as string)),
-    signedPhotoUrls(svc, rows.map((r) => r.photo_path as string | null).filter((p): p is string => Boolean(p))),
-  ]);
+  const { rows, names } = await asService(async (trx) => {
+    let query = trx
+      .selectFrom("diary_entries")
+      .select(["id", "user_id", "body", "visibility", "photo_path", "created_at"])
+      .orderBy("created_at", "desc")
+      .offset(offset)
+      .limit(limit);
+    if (opts.userId) query = query.where("user_id", "=", opts.userId);
+    if (q) query = query.where("body", "ilike", `%${q}%`);
+    const rows = await query.execute();
+    return { rows, names: await displayNames(trx, rows.map((r) => r.user_id)) };
+  });
+  const urls = await signedPhotoUrls(rows.map((r) => r.photo_path).filter((p): p is string => Boolean(p)));
   return rows.map((r) => ({
     id: r.id as string,
     userId: r.user_id as string,
@@ -323,12 +357,13 @@ export interface DeveloperDto {
   createdAt: string;
 }
 
-export async function listDevelopers(svc: SupabaseClient, status?: string): Promise<DeveloperDto[]> {
-  let query = svc.from("developers").select("user_id, name, contact_email, website, status, created_at").order("created_at", { ascending: false });
-  if (status) query = query.eq("status", status);
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  return (data ?? []).map((d) => ({
+export async function listDevelopers(status?: string): Promise<DeveloperDto[]> {
+  const data = await asService((trx) => {
+    let query = trx.selectFrom("developers").select(["user_id", "name", "contact_email", "website", "status", "created_at"]).orderBy("created_at", "desc");
+    if (status) query = query.where("status", "=", status as "pending" | "approved" | "suspended");
+    return query.execute();
+  });
+  return data.map((d) => ({
     userId: d.user_id as string,
     name: d.name as string,
     contactEmail: d.contact_email as string,
@@ -351,22 +386,25 @@ export interface AppRowDto {
   latestVersion: string | null;
 }
 
-export async function listAllApps(svc: SupabaseClient): Promise<AppRowDto[]> {
-  const { data, error } = await svc
-    .from("apps")
-    .select("id, slug, name, package_name, status, admin_only, download_count, rating_avg, rating_count")
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  const apps = data ?? [];
-  const { data: releases } = apps.length
-    ? await svc
-        .from("app_releases")
-        .select("app_id, version_name, version_code")
-        .eq("status", "published")
-        .in("app_id", apps.map((a) => a.id as string))
-    : { data: [] as { app_id: string; version_name: string | null; version_code: number }[] };
+export async function listAllApps(): Promise<AppRowDto[]> {
+  const { apps, releases } = await asService(async (trx) => {
+    const apps = await trx
+      .selectFrom("apps")
+      .select(["id", "slug", "name", "package_name", "status", "admin_only", "download_count", "rating_avg", "rating_count"])
+      .orderBy("created_at", "desc")
+      .execute();
+    const releases = apps.length
+      ? await trx
+          .selectFrom("app_releases")
+          .select(["app_id", "version_name", "version_code"])
+          .where("status", "=", "published")
+          .where("app_id", "in", apps.map((a) => a.id))
+          .execute()
+      : [];
+    return { apps, releases };
+  });
   const latest = new Map<string, { name: string | null; code: number }>();
-  for (const r of releases ?? []) {
+  for (const r of releases) {
     const cur = latest.get(r.app_id as string);
     if (!cur || (r.version_code as number) > cur.code) latest.set(r.app_id as string, { name: r.version_name as string | null, code: r.version_code as number });
   }
@@ -394,15 +432,16 @@ export interface AuditRowDto {
   createdAt: string;
 }
 
-export async function listAudit(svc: SupabaseClient, limit = 50): Promise<AuditRowDto[]> {
-  const { data, error } = await svc
-    .from("admin_audit_log")
-    .select("id, admin_id, action, target_type, target_id, detail, created_at")
-    .order("created_at", { ascending: false })
-    .limit(clampPage({ limit }, { max: 200 }).limit);
-  if (error) throw new Error(error.message);
-  const rows = data ?? [];
-  const names = await displayNames(svc, rows.map((r) => r.admin_id as string | null));
+export async function listAudit(limit = 50): Promise<AuditRowDto[]> {
+  const { rows, names } = await asService(async (trx) => {
+    const rows = await trx
+      .selectFrom("admin_audit_log")
+      .select(["id", "admin_id", "action", "target_type", "target_id", "detail", "created_at"])
+      .orderBy("created_at", "desc")
+      .limit(clampPage({ limit }, { max: 200 }).limit)
+      .execute();
+    return { rows, names: await displayNames(trx, rows.map((r) => r.admin_id)) };
+  });
   return rows.map((r) => ({
     id: Number(r.id),
     action: r.action as string,
@@ -426,20 +465,29 @@ export interface PendingReleaseDto {
 }
 
 /** 公開の承認待ち(scanned)・公開停止の承認待ち(approved)のリリース。新しい順 */
-export async function listPendingReleases(svc: SupabaseClient): Promise<PendingReleaseDto[]> {
-  const { data, error } = await svc
-    .from("app_releases")
-    .select("id, version_name, status, policy_verdict, policy_findings, app:apps(id, slug, name)")
-    .in("status", ["scanned", "approved"])
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []).map((r) => ({
+export async function listPendingReleases(): Promise<PendingReleaseDto[]> {
+  const data = await asService((trx) =>
+    trx
+      .selectFrom("app_releases")
+      .select((eb) => [
+        "app_releases.id",
+        "app_releases.version_name",
+        "app_releases.status",
+        "app_releases.policy_verdict",
+        "app_releases.policy_findings",
+        jsonObjectFrom(eb.selectFrom("apps").select(["apps.id", "apps.slug", "apps.name"]).whereRef("apps.id", "=", "app_releases.app_id")).as("app"),
+      ])
+      .where("app_releases.status", "in", ["scanned", "approved"])
+      .orderBy("app_releases.created_at", "desc")
+      .execute(),
+  );
+  return data.map((r) => ({
     id: r.id as string,
     versionName: (r.version_name as string | null) ?? null,
     status: r.status as string,
     policyVerdict: (r.policy_verdict as string | null) ?? null,
-    policyFindings: (r.policy_findings as Finding[] | null) ?? [],
-    app: first(r.app),
+    policyFindings: (r.policy_findings as unknown as Finding[] | null) ?? [],
+    app: r.app ?? null,
   }));
 }
 
@@ -457,25 +505,24 @@ export interface PrivateAppDto {
 }
 
 /** 管理者専用アプリ(admin_only)と、その最新の公開リリース */
-export async function listPrivateApps(svc: SupabaseClient): Promise<PrivateAppDto[]> {
-  const { data: apps, error } = await svc
-    .from("apps")
-    .select("id, slug, name, package_name")
-    .eq("admin_only", true)
-    .eq("status", "published");
-  if (error) throw new Error(error.message);
-  if (!apps?.length) return [];
-
-  const { data: releases } = await svc
-    .from("app_releases")
-    .select("id, app_id, version_name, version_code, apk_size")
-    .eq("status", "published")
-    .in("app_id", apps.map((a) => a.id as string))
-    .order("version_code", { ascending: false });
+export async function listPrivateApps(): Promise<PrivateAppDto[]> {
+  const { apps, releases } = await asService(async (trx) => {
+    const apps = await trx.selectFrom("apps").select(["id", "slug", "name", "package_name"]).where("admin_only", "=", true).where("status", "=", "published").execute();
+    if (!apps.length) return { apps, releases: [] };
+    const releases = await trx
+      .selectFrom("app_releases")
+      .select(["id", "app_id", "version_name", "version_code", "apk_size"])
+      .where("status", "=", "published")
+      .where("app_id", "in", apps.map((a) => a.id))
+      .orderBy("version_code", "desc")
+      .execute();
+    return { apps, releases };
+  });
+  if (!apps.length) return [];
 
   const result: PrivateAppDto[] = [];
   for (const app of apps) {
-    const release = (releases ?? []).find((r) => r.app_id === app.id);
+    const release = releases.find((r) => r.app_id === app.id);
     if (!release) continue;
     result.push({
       appId: app.id as string,

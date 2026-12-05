@@ -158,23 +158,23 @@ describe("操作の呼び出し", () => {
   it("ユーザー一覧: 検索語・BAN絞り込み・ページングを渡す。limit は100まで", async () => {
     ops.listUsers.mockResolvedValue({ items: [], total: 0 });
     await users.GET(req("GET", undefined, "http://localhost/x?q=alice&banned=1&limit=500&offset=-5"));
-    expect(ops.listUsers).toHaveBeenCalledWith(expect.anything(), { q: "alice", bannedOnly: true, limit: 100, offset: 0 });
+    expect(ops.listUsers).toHaveBeenCalledWith({ q: "alice", bannedOnly: true, limit: 100, offset: 0 });
   });
 
   it("報告の一覧: 既定は未対応のみ、status=all で全件", async () => {
     ops.listReports.mockResolvedValue([]);
     await reports.GET(req("GET"));
-    expect(ops.listReports).toHaveBeenLastCalledWith(expect.anything(), { openOnly: true });
+    expect(ops.listReports).toHaveBeenLastCalledWith({ openOnly: true });
     await reports.GET(req("GET", undefined, "http://localhost/x?status=all"));
-    expect(ops.listReports).toHaveBeenLastCalledWith(expect.anything(), { openOnly: false });
+    expect(ops.listReports).toHaveBeenLastCalledWith({ openOnly: false });
   });
 
   it("開発者の一覧: 不明な status は絞り込みなし", async () => {
     ops.listDevelopers.mockResolvedValue([]);
     await developers.GET(req("GET", undefined, "http://localhost/x?status=bogus"));
-    expect(ops.listDevelopers).toHaveBeenLastCalledWith(expect.anything(), undefined);
+    expect(ops.listDevelopers).toHaveBeenLastCalledWith(undefined);
     await developers.GET(req("GET", undefined, "http://localhost/x?status=pending"));
-    expect(ops.listDevelopers).toHaveBeenLastCalledWith(expect.anything(), "pending");
+    expect(ops.listDevelopers).toHaveBeenLastCalledWith("pending");
   });
 });
 

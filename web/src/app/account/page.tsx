@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { listPendingReleases, listPrivateApps } from "@/lib/admin-queries";
-import { first } from "@/lib/db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { aalOf } from "@/lib/current-user";
+import { asService, asUser } from "@/lib/db";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
-import { adminStepUpDone, serviceClient, sessionClient, verifiedTotpFactor } from "@/lib/supabase";
+import { adminStepUpDone, sessionClient, verifiedTotpFactor } from "@/lib/supabase";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 import { PendingReleases } from "./PendingReleases";
 import { PrivateApps } from "./PrivateApps";
@@ -27,10 +29,12 @@ export default async function AccountPage() {
   const user = userData.user;
   if (!user) redirect("/login?next=/account");
 
-  const [{ data: profile }, { data: developer }] = await Promise.all([
-    supabase.from("profiles").select("display_name, role, created_at").eq("id", user.id).maybeSingle(),
-    supabase.from("developers").select("status, name, created_at").eq("user_id", user.id).maybeSingle(),
-  ]);
+  const { data: session } = await supabase.auth.getSession();
+  const me = { id: user.id, aal: aalOf(session.session?.access_token) };
+  const { profile, developer } = await asUser(me, async (trx) => ({
+    profile: await trx.selectFrom("profiles").select(["display_name", "role", "created_at"]).where("id", "=", user.id).executeTakeFirst(),
+    developer: await trx.selectFrom("developers").select(["status", "name", "created_at"]).where("user_id", "=", user.id).executeTakeFirst(),
+  }));
 
   const isAdminRole = profile?.role === "admin";
   const admin = isAdminRole && (await adminStepUpDone(supabase, user));
@@ -38,20 +42,34 @@ export default async function AccountPage() {
   // 管理メニューを黙って消すのではなく、認証すれば出ることを案内する
   const needsStepUp = isAdminRole && !admin;
   const totpFactor = isAdminRole ? verifiedTotpFactor(user) : null;
-  const svc = serviceClient();
-
   const [myApps, downloads, pendingReleases, privateApps] = await Promise.all([
     developer
-      ? svc.from("apps").select("id, slug, name, status, download_count").eq("developer_id", user.id).order("created_at", { ascending: false })
-      : Promise.resolve({ data: null }),
-    svc
-      .from("downloads")
-      .select("created_at, release:app_releases(version_name, app:apps(slug, name))")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    admin ? orEmpty(listPendingReleases(svc)) : [],
-    admin ? orEmpty(listPrivateApps(svc)) : [],
+      ? asService((trx) =>
+          trx.selectFrom("apps").select(["id", "slug", "name", "status", "download_count"]).where("developer_id", "=", user.id).orderBy("created_at", "desc").execute(),
+        )
+      : Promise.resolve(null),
+    asService((trx) =>
+      trx
+        .selectFrom("downloads")
+        .select((eb) => [
+          "downloads.created_at",
+          jsonObjectFrom(
+            eb
+              .selectFrom("app_releases")
+              .select((eb2) => [
+                "app_releases.version_name",
+                jsonObjectFrom(eb2.selectFrom("apps").select(["apps.slug", "apps.name"]).whereRef("apps.id", "=", "app_releases.app_id")).as("app"),
+              ])
+              .whereRef("app_releases.id", "=", "downloads.release_id"),
+          ).as("release"),
+        ])
+        .where("downloads.user_id", "=", user.id)
+        .orderBy("downloads.created_at", "desc")
+        .limit(20)
+        .execute(),
+    ),
+    admin ? orEmpty(listPendingReleases()) : [],
+    admin ? orEmpty(listPrivateApps()) : [],
   ]);
 
   const provider = user.app_metadata?.provider === "google" ? "Google" : "メールアドレス";
@@ -111,11 +129,11 @@ export default async function AccountPage() {
 
       {developer && (
         <Section title="作成したアプリ">
-          {!myApps.data || myApps.data.length === 0 ? (
+          {!myApps || myApps.length === 0 ? (
             <p className="text-sm text-muted">まだアプリがありません。</p>
           ) : (
             <ul className="space-y-2">
-              {myApps.data.map((a) => (
+              {myApps.map((a) => (
                 <li key={a.id} className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-2.5 text-sm">
                   <span>{a.name}</span>
                   <span className="text-muted">
@@ -156,12 +174,12 @@ export default async function AccountPage() {
         <p className="mb-2 text-xs text-muted">
           プライバシー保護のため、端末に今インストールされているかはサーバーからは分かりません。インストール状況はストアアプリ内で確認できます。
         </p>
-        {!downloads.data || downloads.data.length === 0 ? (
+        {downloads.length === 0 ? (
           <p className="text-sm text-muted">まだダウンロード履歴がありません。</p>
         ) : (
           <ul className="space-y-1 text-sm">
-            {downloads.data.map((d, i) => {
-              const app = first(first(d.release)?.app);
+            {downloads.map((d, i) => {
+              const app = d.release?.app ?? null;
               return (
                 <li key={i} className="flex justify-between text-muted">
                   <span className="text-foreground">{app?.name ?? "(削除済み)"}</span>
@@ -174,7 +192,7 @@ export default async function AccountPage() {
       </Section>
 
       <Section title="アカウントの削除">
-        <DeleteAccountButton hasApps={Boolean(myApps.data && myApps.data.length > 0)} />
+        <DeleteAccountButton hasApps={Boolean(myApps && myApps.length > 0)} />
       </Section>
     </div>
   );

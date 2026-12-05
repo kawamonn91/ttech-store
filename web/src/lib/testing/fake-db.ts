@@ -202,8 +202,21 @@ export function fakeLegacy(options: { results?: Record<string, LegacySpec> } & R
   const { results, ...rest } = options;
   const supabase = fakeSupabase(rest as Parameters<typeof fakeSupabase>[0]);
   supabaseHolder.__fakeSupabaseClient = supabase.client;
-  const db = useFakeDb({ results: Object.fromEntries(Object.entries(results ?? {}).map(([k, v]) => [k, fromLegacy(v)])) });
-  return { db, callsTo: db.callsTo, authCalls: supabase.authCalls, storageCalls: supabase.storageCalls, client: supabase.client };
+  // RPC(sql`select * from public.f(p_a => ${x}, ...)`)は、関数名と引数を rpcCalls に記録し、rpc の結果を返す
+  const rpc = (rest.rpc ?? {}) as Record<string, LegacySpec>;
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+  const db = useFakeDb({
+    results: Object.fromEntries(Object.entries(results ?? {}).map(([k, v]) => [k, fromLegacy(v)])),
+    sql: (text, values, call) => {
+      const fn = text.match(/public\.(\w+)\(/)?.[1];
+      if (!fn) return [];
+      const args = Object.fromEntries([...text.matchAll(/(p_\w+) => \$(\d+)/g)].map(([, name, i]) => [name, values[Number(i) - 1]]));
+      rpcCalls.push({ fn, args });
+      const r = fromLegacy(rpc[fn] ?? { data: [] })(call);
+      return Array.isArray(r) ? r : r == null ? [] : [r];
+    },
+  });
+  return { db, callsTo: db.callsTo, rpcCalls, authCalls: supabase.authCalls, storageCalls: supabase.storageCalls, client: supabase.client };
 }
 
 export function legacySupabaseClient(): never {

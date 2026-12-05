@@ -29,7 +29,14 @@ export default async function setup(): Promise<() => Promise<void>> {
 
   const childEnv = { ...process.env, ...local, NODE_ENV: "production" } as NodeJS.ProcessEnv;
   if (process.env.SKIP_BUILD !== "1") {
-    execFileSync("npx", ["next", "build"], { cwd: webRoot, env: childEnv, stdio: "pipe", shell: true });
+    const build = () => execFileSync("npx", ["next", "build"], { cwd: webRoot, env: childEnv, stdio: "pipe", shell: true });
+    try {
+      build();
+    } catch {
+      // Next.js は、AI のエージェントから動かしたと判断すると、更新の案内のために最初の1回のビルドを止めることがある
+      // (next/dist/lib/upgrade/nudge.js。5分以内のやり直しは通る)。1回だけやり直し、それでも失敗したらそのまま失敗にする
+      build();
+    }
   }
   const log = openSync(path.join(webRoot, "tests", ".server.log"), "w");
   const server: ChildProcess = spawn("npx", ["next", "start", "-p", "3100", "-H", "127.0.0.1"], {
