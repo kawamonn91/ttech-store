@@ -35,7 +35,7 @@ const release: ReleaseRow = {
 
 describe("mediaUrl", () => {
   it("Storage の公開URLを組み立てる", () => {
-    expect(mediaUrl("app-1/icon.png")).toBe("https://proj.supabase.co/storage/v1/object/public/app-media/app-1/icon.png");
+    expect(mediaUrl("app-1/icon.png")).toBe("https://store.kawamonn.com/media/app/app-1/icon.png");
   });
   it("パスが無ければ null", () => {
     expect(mediaUrl(null)).toBeNull();
@@ -67,7 +67,7 @@ describe("toSummary / toDetail", () => {
     expect(s.downloadCount).toBe(42);
     expect(s.packageName).toBe("jp.yomumemo.app");
     expect(s.latest?.versionCode).toBe(12);
-    expect(s.iconUrl).toContain("/app-media/app-1/icon.png");
+    expect(s.iconUrl).toContain("/media/app/app-1/icon.png");
   });
 
   it("カテゴリの埋め込み(jsonObjectFrom のオブジェクト)をそのまま使う", () => {
@@ -84,8 +84,8 @@ describe("toSummary / toDetail", () => {
     const d = toDetail(row({ developer: { name: "T-tech" } }), release);
     expect(d.developerName).toBe("T-tech");
     expect(d.screenshots).toEqual([
-      "https://proj.supabase.co/storage/v1/object/public/app-media/app-1/s1.png",
-      "https://proj.supabase.co/storage/v1/object/public/app-media/app-1/s2.png",
+      "https://store.kawamonn.com/media/app/app-1/s1.png",
+      "https://store.kawamonn.com/media/app/app-1/s2.png",
     ]);
   });
 

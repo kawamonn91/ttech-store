@@ -30,7 +30,7 @@ describe("開発者: アプリを作ってリリースを上げる", () => {
     expect(icon.status).toBe(200);
     const iconPath = (await icon.json()).path as string;
     expect(iconPath).toMatch(new RegExp(`^${appId}/icon-\\d+\\.png$`));
-    const iconUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321"}/storage/v1/object/public/app-media/${iconPath}`;
+    const iconUrl = `http://127.0.0.1:3100/media/app/${iconPath}`;
     expect((await fetch(iconUrl)).status).toBe(200);
 
     const release = await api(`/api/developer/apps/${appId}/releases`, { ...dev, method: "POST", body: { releaseNotes: "最初の版" } });

@@ -89,8 +89,7 @@ export interface ReleaseRow {
 
 export function mediaUrl(path: string | null): string | null {
   if (!path) return null;
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || env.supabaseUrl();
-  return `${baseUrl}/storage/v1/object/public/app-media/${path}`;
+  return `${env.siteUrl()}/media/app/${path}`;
 }
 
 export function toLatest(row: ReleaseRow | undefined): LatestReleaseDto | null {
