@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pgError, useFakeDb, type FakeDbCall } from "@/lib/testing/fake-db";
+import { pgError, installFakeDb, type FakeDbCall } from "@/lib/testing/fake-db";
 import { fakeSupabase } from "@/lib/testing/fake-supabase";
 
 // ---- 認証(セッション)・R2・GitHub・メールは差し替える。判定・検証・DB操作は本物のコードを通す
@@ -45,7 +45,7 @@ function fakes(options: { results?: Record<string, Spec> } = {}) {
     if (r && r.count !== undefined && !("data" in r)) return { count: r.count };
     return r?.data ?? undefined;
   };
-  const db = useFakeDb({ results: Object.fromEntries(Object.entries(options.results ?? {}).map(([k, v]) => [k, toDb(v)])) });
+  const db = installFakeDb({ results: Object.fromEntries(Object.entries(options.results ?? {}).map(([k, v]) => [k, toDb(v)])) });
   return { callsTo: db.callsTo, storageCalls: storage.storageCalls };
 }
 

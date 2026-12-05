@@ -70,8 +70,8 @@ describe("toSummary / toDetail", () => {
     expect(s.iconUrl).toContain("/app-media/app-1/icon.png");
   });
 
-  it("埋め込みが配列で返っても(1:1でも)先頭を使う", () => {
-    const s = toSummary(row({ category: [{ slug: "tools", name: "ツール" }] }), undefined);
+  it("カテゴリの埋め込み(jsonObjectFrom のオブジェクト)をそのまま使う", () => {
+    const s = toSummary(row({ category: { slug: "tools", name: "ツール" } }), undefined);
     expect(s.category).toEqual({ slug: "tools", name: "ツール" });
     expect(s.latest).toBeNull();
   });
@@ -81,7 +81,7 @@ describe("toSummary / toDetail", () => {
   });
 
   it("詳細にはスクショURLと開発者名が入る", () => {
-    const d = toDetail(row({ developer: [{ name: "T-tech" }] }), release);
+    const d = toDetail(row({ developer: { name: "T-tech" } }), release);
     expect(d.developerName).toBe("T-tech");
     expect(d.screenshots).toEqual([
       "https://proj.supabase.co/storage/v1/object/public/app-media/app-1/s1.png",

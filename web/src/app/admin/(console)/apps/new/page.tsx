@@ -1,9 +1,9 @@
-import { serviceClient } from "@/lib/supabase";
+import { asService } from "@/lib/db";
 import { AppForm } from "../../AppForm";
 import { createApp } from "../../actions";
 
 export default async function NewAppPage() {
-  const { data: categories } = await serviceClient().from("categories").select("id, name").order("sort_order");
+  const categories = await asService((trx) => trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute());
   return (
     <>
       <h1 className="mb-4 text-xl font-bold">新規アプリ</h1>

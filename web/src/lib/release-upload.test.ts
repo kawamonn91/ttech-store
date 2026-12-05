@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { apkKey, uploadKey } from "./r2";
 import { finalizeUploadedRelease } from "./release-upload";
-import { useFakeDb, type FakeDbCall } from "./testing/fake-db";
+import { installFakeDb, type FakeDbCall } from "./testing/fake-db";
 
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 
 /** claimed: 確定の更新(apk_key がまだアップロード先の行だけ)が1行に当たるか */
 function makeFakeDb(claimed: boolean) {
-  const fake = useFakeDb({
+  const fake = installFakeDb({
     results: { "app_releases.update": (call: FakeDbCall) => (call.chain.some(([m]) => m === "returning") ? (claimed ? { id: "rel-1" } : undefined) : undefined) },
   });
   return { fake, updateCalls: () => fake.callsTo("app_releases", "update").map((c) => c.payload as Record<string, unknown>) };

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { useFakeDb, type FakeDb } from "@/lib/testing/fake-db";
+import { installFakeDb, type FakeDb } from "@/lib/testing/fake-db";
 
 let auth: unknown;
 let fake: FakeDb;
@@ -30,7 +30,7 @@ const call = (id = REL_ID) =>
 
 beforeEach(() => {
   auth = { admin: { id: "admin-1", email: "a@example.com" } };
-  fake = useFakeDb({
+  fake = installFakeDb({
     results: {
       "app_releases.select": { id: REL_ID, app_id: APP_ID, apk_key: `upload/${APP_ID}/${REL_ID}.apk`, status: "uploaded" },
       "app_releases.update": { id: REL_ID },

@@ -37,6 +37,7 @@ function adminRows(route: string, method: MatrixRow["method"], rest: Rest): Matr
 export const MATRIX: MatrixRow[] = [
   // ---------------------------------------------------------------- アカウント
   row("account/delete", "POST", "cookie", { path: () => "/api/account/delete", destructive: true, resetEach: true }),
+  row("account/profile", "PATCH", "cookie", { path: () => "/api/account/profile", body: () => ({ display_name: "権限の表" }), destructive: true }),
 
   // ---------------------------------------------------------------- 管理
   ...adminRows("admin/apps", "GET", { path: () => "/api/admin/apps" }),

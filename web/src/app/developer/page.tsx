@@ -3,7 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/developer";
 import { APP_STATUS_LABEL, TONE_CLASS } from "@/lib/release-status";
-import { serviceClient } from "@/lib/supabase";
+import { jsonArrayFrom } from "kysely/helpers/postgres";
+import { asService } from "@/lib/db";
 import { RegisterForm } from "./RegisterForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -23,8 +24,9 @@ export default async function DeveloperPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/developer");
 
-  const svc = serviceClient();
-  const { data: developer } = await svc.from("developers").select("name, status, review_mode").eq("user_id", user.id).maybeSingle();
+  const developer = await asService((trx) =>
+    trx.selectFrom("developers").select(["name", "status", "review_mode"]).where("user_id", "=", user.id).executeTakeFirst(),
+  );
 
   const intro = (
     <Card>
@@ -81,11 +83,23 @@ export default async function DeveloperPage() {
     );
   }
 
-  const { data: apps } = await svc
-    .from("apps")
-    .select("id, slug, name, status, download_count, app_releases(status, version_name, created_at)")
-    .eq("developer_id", user.id)
-    .order("created_at", { ascending: false });
+  const apps = await asService((trx) =>
+    trx
+      .selectFrom("apps")
+      .select((eb) => [
+        "apps.id",
+        "apps.slug",
+        "apps.name",
+        "apps.status",
+        "apps.download_count",
+        jsonArrayFrom(
+          eb.selectFrom("app_releases").select(["app_releases.status", "app_releases.version_name", "app_releases.created_at"]).whereRef("app_releases.app_id", "=", "apps.id"),
+        ).as("app_releases"),
+      ])
+      .where("apps.developer_id", "=", user.id)
+      .orderBy("apps.created_at", "desc")
+      .execute(),
+  );
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">

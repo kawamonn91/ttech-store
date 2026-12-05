@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { useFakeDb } from "@/lib/testing/fake-db";
+import { installFakeDb } from "@/lib/testing/fake-db";
 
 let auth: unknown;
-let fake: ReturnType<typeof useFakeDb>;
+let fake: ReturnType<typeof installFakeDb>;
 
 const presignUpload = vi.hoisted(() => vi.fn(async (k: string) => `https://r2.example/${k}?sig=1`));
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
@@ -21,7 +21,7 @@ const call = (body: unknown, id = APP_ID) =>
 
 beforeEach(() => {
   auth = { admin: { id: "admin-1", email: "a@example.com" } };
-  fake = useFakeDb({ results: { "apps.select": { id: APP_ID } } });
+  fake = installFakeDb({ results: { "apps.select": { id: APP_ID } } });
   presignUpload.mockClear();
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { useFakeDb } from "./testing/fake-db";
+import { installFakeDb } from "./testing/fake-db";
 
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 import { clip, developerApplicationMail, diaryReportMail, loadNotification, reviewReportMail } from "./notify";
@@ -75,7 +75,7 @@ describe("メールの文面", () => {
 /** テーブルごとに固定の行を返す最小のSupabaseクライアント */
 /** 表ごとの読み取り結果を決めた偽物の DB にする */
 function fakeTables(tables: Record<string, unknown>): void {
-  useFakeDb({ results: Object.fromEntries(Object.entries(tables).map(([t, rows]) => [`${t}.select`, rows])) });
+  installFakeDb({ results: Object.fromEntries(Object.entries(tables).map(([t, rows]) => [`${t}.select`, rows])) });
 }
 
 describe("loadNotification", () => {

@@ -3,7 +3,7 @@ import { reviewScannedRelease } from "./release-review";
 import { ScanResultSchema } from "./scan";
 import offlineFacts from "./testing/fixtures/facts-offline-app.json";
 import runTrackerFacts from "./testing/fixtures/facts-run-tracker.json";
-import { pgError, useFakeDb, type FakeDb, type FakeDbCall } from "./testing/fake-db";
+import { pgError, installFakeDb, type FakeDb, type FakeDbCall } from "./testing/fake-db";
 
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 
@@ -38,7 +38,7 @@ const baseRelease = (over: { developer?: Record<string, unknown>; app?: Record<s
 
 function setup(s: Setup = {}): FakeDb {
   let updates = 0;
-  return useFakeDb({
+  return installFakeDb({
     results: {
       "app_releases.select": (call: FakeDbCall) =>
         call.chain.some(([m, args]) => m === "where" && args[1] === "in")

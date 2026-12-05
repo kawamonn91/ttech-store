@@ -1,18 +1,28 @@
 import Link from "next/link";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
-import { serviceClient } from "@/lib/supabase";
+import { jsonArrayFrom } from "kysely/helpers/postgres";
+import { asService } from "@/lib/db";
 
 export default async function AdminHome() {
-  const supabase = serviceClient();
-  const { data: apps } = await supabase
-    .from("apps")
-    .select("id, name, package_name, status, download_count, app_releases(status)")
-    .order("created_at", { ascending: false });
+  const apps = await asService((trx) =>
+    trx
+      .selectFrom("apps")
+      .select((eb) => [
+        "apps.id",
+        "apps.name",
+        "apps.package_name",
+        "apps.status",
+        "apps.download_count",
+        jsonArrayFrom(eb.selectFrom("app_releases").select("app_releases.status").whereRef("app_releases.app_id", "=", "apps.id")).as("app_releases"),
+      ])
+      .orderBy("apps.created_at", "desc")
+      .execute(),
+  );
 
   // 承認待ち(検査が終わって公開を待っている)リリースがあるアプリを目立たせる
-  const rows = (apps ?? []).map((a) => ({
+  const rows = apps.map((a) => ({
     ...a,
-    waiting: (a.app_releases as { status: string }[]).filter((r) => r.status === "scanned").length,
+    waiting: a.app_releases.filter((r) => r.status === "scanned").length,
   }));
 
   return (

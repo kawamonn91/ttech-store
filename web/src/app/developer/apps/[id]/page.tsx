@@ -6,7 +6,7 @@ import { getSessionUser } from "@/lib/developer";
 import { mediaUrl } from "@/lib/dto";
 import type { Finding } from "@/lib/policy";
 import { APP_STATUS_LABEL, releaseState, TONE_CLASS } from "@/lib/release-status";
-import { serviceClient } from "@/lib/supabase";
+import { asService } from "@/lib/db";
 import { AutoRefresh } from "../../AutoRefresh";
 import { Findings } from "../../Findings";
 import { AppEditForm } from "./AppEditForm";
@@ -49,26 +49,28 @@ export default async function DeveloperAppPage({ params }: { params: Promise<{ i
   if (!user) redirect(`/login?next=/developer/apps/${id}`);
   if (!isUuid(id)) notFound();
 
-  const svc = serviceClient();
   // 自分のアプリだけ(他人のアプリは、存在しないものと同じ扱い)
-  const { data: app } = await svc
-    .from("apps")
-    .select("id, slug, name, short_desc, description, category_id, icon_path, screenshots, status, package_name, download_count")
-    .eq("id", id)
-    .eq("developer_id", user.id)
-    .maybeSingle();
-  if (!app) notFound();
-
-  const [{ data: categories }, { data: releaseRows }] = await Promise.all([
-    svc.from("categories").select("id, name").order("sort_order"),
-    svc
-      .from("app_releases")
-      .select("id, version_name, version_code, status, created_at, release_notes, auto_approved, policy_verdict, policy_findings, scan_result")
-      .eq("app_id", id)
-      .order("created_at", { ascending: false })
-      .limit(20),
-  ]);
-  const releases = (releaseRows ?? []) as ReleaseRow[];
+  const found = await asService(async (trx) => {
+    const app = await trx
+      .selectFrom("apps")
+      .select(["id", "slug", "name", "short_desc", "description", "category_id", "icon_path", "screenshots", "status", "package_name", "download_count"])
+      .where("id", "=", id)
+      .where("developer_id", "=", user.id)
+      .executeTakeFirst();
+    if (!app) return null;
+    const categories = await trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute();
+    const releaseRows = await trx
+      .selectFrom("app_releases")
+      .select(["id", "version_name", "version_code", "status", "created_at", "release_notes", "auto_approved", "policy_verdict", "policy_findings", "scan_result"])
+      .where("app_id", "=", id)
+      .orderBy("created_at", "desc")
+      .limit(20)
+      .execute();
+    return { app, categories, releaseRows };
+  });
+  if (!found) notFound();
+  const { app, categories } = found;
+  const releases = found.releaseRows as unknown as ReleaseRow[];
   const suspended = app.status === "suspended";
   const status = APP_STATUS_LABEL[app.status] ?? { label: app.status, tone: "muted" as const };
 
@@ -150,7 +152,7 @@ export default async function DeveloperAppPage({ params }: { params: Promise<{ i
         <AppEditForm
           appId={id}
           initial={{ name: app.name, shortDesc: app.short_desc, description: app.description, categoryId: app.category_id }}
-          categories={categories ?? []}
+          categories={categories}
           disabled={suspended}
         />
       </Section>

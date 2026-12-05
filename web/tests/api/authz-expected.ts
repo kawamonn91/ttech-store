@@ -5,6 +5,7 @@ import type { Role } from "./authz-matrix";
  * 実際の値が出るので、変わった行を確かめてからここを直す。
  */
 export const EXPECTED: Record<string, Record<Role, number>> = {
+  "PATCH account/profile cookie": { anon: 401, user: 200, banned: 401, dev: 200, otherDev: 200, admin: 200, adminAal1: 200, adminAal2: 200 },
   "POST account/delete cookie": { anon: 401, user: 200, banned: 401, dev: 409, otherDev: 409, admin: 409, adminAal1: 200, adminAal2: 200 },
   "GET admin/apps bearer": { anon: 401, user: 401, banned: 401, dev: 401, otherDev: 401, admin: 200, adminAal1: 401, adminAal2: 200 },
   "GET admin/apps cookie": { anon: 401, user: 401, banned: 401, dev: 401, otherDev: 401, admin: 200, adminAal1: 401, adminAal2: 200 },

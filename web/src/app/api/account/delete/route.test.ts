@@ -12,13 +12,13 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
-import { useFakeDb } from "@/lib/testing/fake-db";
+import { installFakeDb } from "@/lib/testing/fake-db";
 import { POST } from "./route";
 
 beforeEach(() => {
   sessionUser = { id: "user-1", email: "a@example.com" };
   appCount = 0;
-  useFakeDb({ results: { "apps.select": () => ({ count: appCount }) } });
+  installFakeDb({ results: { "apps.select": () => ({ count: appCount }) } });
   deleteUser.mockReset().mockResolvedValue({ error: null });
 });
 

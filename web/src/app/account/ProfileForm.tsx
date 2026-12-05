@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { browserClient } from "@/lib/supabase-browser";
 
 export function ProfileForm({ initialName }: { initialName: string }) {
   const router = useRouter();
@@ -16,19 +15,18 @@ export function ProfileForm({ initialName }: { initialName: string }) {
     setBusy(true);
     setError(null);
     setMessage(null);
-    const supabase = browserClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      setBusy(false);
+    const res = await fetch("/api/account/profile", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ display_name: name }),
+    }).catch(() => null);
+    setBusy(false);
+    if (res?.status === 401) {
       setError("ログインし直してください");
       return;
     }
-    const { error } = await supabase.from("profiles").update({ display_name: name }).eq("id", user.id);
-    setBusy(false);
-    if (error) {
-      setError("保存に失敗しました");
+    if (!res?.ok) {
+      setError(res?.status === 400 ? "ユーザーネームは1〜60文字で入力してください" : "保存に失敗しました");
       return;
     }
     setMessage("保存しました");

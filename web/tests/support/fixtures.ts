@@ -127,6 +127,8 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
 
     // 役割
     await q(`update public.profiles set role = 'admin' where id = any($1)`, [[P.admin.id, P.adminTotp.id]]);
+    // 作り直さずに使い回す TOTP の管理者は、表示名の変更(PATCH account/profile)を受けても元に戻す
+    await q(`update public.profiles set display_name = $2 where id = $1`, [P.adminTotp.id, "管理者(TOTP)"]);
     // 管理者のアプリ(管理者専用)は、Web の ensureAdminDeveloper と同じく管理者自身の開発者の行が要る
     for (const dev of [P.dev1, P.dev2, P.admin]) {
       await q(

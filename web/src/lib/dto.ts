@@ -1,4 +1,3 @@
-import { first } from "./db";
 import { env } from "./env";
 
 // ストアアプリ(store-app/.../data/api/Models.kt)が受け取る JSON と1対1で対応する。
@@ -72,8 +71,8 @@ export interface AppRow {
   download_count: number;
   rating_avg: number | string;
   rating_count: number;
-  category: CategoryDto | CategoryDto[] | null;
-  developer: { name: string } | { name: string }[] | null;
+  category: CategoryDto | null;
+  developer: { name: string } | null;
 }
 
 export interface ReleaseRow {
@@ -116,7 +115,7 @@ export function toSummary(row: AppRow, latest: ReleaseRow | undefined): AppSumma
     name: row.name,
     shortDesc: row.short_desc,
     iconUrl: mediaUrl(row.icon_path),
-    category: first(row.category),
+    category: row.category ?? null,
     downloadCount: Number(row.download_count),
     ratingAvg: Number(row.rating_avg),
     ratingCount: row.rating_count,
@@ -129,6 +128,6 @@ export function toDetail(row: AppRow, latest: ReleaseRow | undefined): AppDetail
     ...toSummary(row, latest),
     description: row.description,
     screenshots: (row.screenshots ?? []).map((p) => mediaUrl(p)).filter((u): u is string => u !== null),
-    developerName: first(row.developer)?.name ?? "",
+    developerName: row.developer?.name ?? "",
   };
 }

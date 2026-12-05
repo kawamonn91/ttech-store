@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
-import { isUuid } from "@/lib/db";
+import { asService, isUuid } from "@/lib/db";
 import { mediaUrl } from "@/lib/dto";
-import { serviceClient } from "@/lib/supabase";
 import { AppForm } from "../../AppForm";
 import { updateApp } from "../../actions";
 import { AppStatusControls } from "./AppStatusControls";
@@ -11,17 +10,19 @@ import { ReleaseManager, type ReleaseView } from "./ReleaseManager";
 export default async function AdminAppPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const supabase = serviceClient();
-
-  const [{ data: app }, { data: categories }, { data: releases }] = await Promise.all([
-    supabase.from("apps").select("*").eq("id", id).maybeSingle(),
-    supabase.from("categories").select("id, name").order("sort_order"),
-    supabase
-      .from("app_releases")
-      .select("id, version_name, version_code, status, apk_size, sha256, signing_cert_sha256, permissions, release_notes, scan_result, policy_verdict, policy_findings, created_at")
-      .eq("app_id", id)
-      .order("created_at", { ascending: false }),
-  ]);
+  const { app, categories, releases } = await asService(async (trx) => ({
+    app: await trx.selectFrom("apps").selectAll().where("id", "=", id).executeTakeFirst(),
+    categories: await trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute(),
+    releases: await trx
+      .selectFrom("app_releases")
+      .select([
+        "id", "version_name", "version_code", "status", "apk_size", "sha256", "signing_cert_sha256", "permissions",
+        "release_notes", "scan_result", "policy_verdict", "policy_findings", "created_at",
+      ])
+      .where("app_id", "=", id)
+      .orderBy("created_at", "desc")
+      .execute(),
+  }));
   if (!app) notFound();
 
   return (
@@ -38,7 +39,7 @@ export default async function AdminAppPage({ params }: { params: Promise<{ id: s
 
       <section>
         <h2 className="mb-3 text-lg font-bold">リリース(APK)</h2>
-        <ReleaseManager appId={app.id} releases={(releases ?? []) as ReleaseView[]} lockedCert={app.signing_cert_sha256} />
+        <ReleaseManager appId={app.id} releases={releases as unknown as ReleaseView[]} lockedCert={app.signing_cert_sha256} />
       </section>
 
       <section>
@@ -55,7 +56,7 @@ export default async function AdminAppPage({ params }: { params: Promise<{ id: s
         <AppForm
           editing
           action={updateApp.bind(null, app.id)}
-          categories={categories ?? []}
+          categories={categories}
           initial={{
             name: app.name,
             shortDesc: app.short_desc,

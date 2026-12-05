@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/developer";
-import { serviceClient } from "@/lib/supabase";
+import { asService } from "@/lib/db";
 import { NewAppForm } from "./NewAppForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -12,11 +12,10 @@ export default async function NewAppPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/developer/apps/new");
 
-  const svc = serviceClient();
-  const [{ data: developer }, { data: categories }] = await Promise.all([
-    svc.from("developers").select("status").eq("user_id", user.id).maybeSingle(),
-    svc.from("categories").select("id, name").order("sort_order"),
-  ]);
+  const { developer, categories } = await asService(async (trx) => ({
+    developer: await trx.selectFrom("developers").select("status").where("user_id", "=", user.id).executeTakeFirst(),
+    categories: await trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute(),
+  }));
   if (developer?.status !== "approved") redirect("/developer");
 
   return (
@@ -27,7 +26,7 @@ export default async function NewAppPage() {
         <p className="text-sm text-muted">まず、アプリの基本情報を登録します。次の画面で、アイコン・スクリーンショットとAPKをアップロードします。</p>
       </div>
       <div className="rounded-xl border border-border bg-surface p-5">
-        <NewAppForm categories={categories ?? []} />
+        <NewAppForm categories={categories} />
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ import { fakeSupabase } from "./fake-supabase";
  *
  * 使い方(テストファイルの先頭で):
  *   vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
- *   const fake = useFakeDb({ results: { "apps.select": { id: "a1" }, "apps.update": () => { throw pgError("23505") } } });
+ *   const fake = installFakeDb({ results: { "apps.select": { id: "a1" }, "apps.update": () => { throw pgError("23505") } } });
  *
  * - どんなメソッドチェーンも受け付け、最後の execute / executeTakeFirst / executeTakeFirstOrThrow の時点で、
  *   `results["テーブル.操作"]`(操作: select / insert / update / delete)を返す。関数ならその戻り値、
@@ -147,7 +147,7 @@ export type FakeDb = ReturnType<typeof fakeDb>;
 const holder = globalThis as unknown as { __fakeDb?: FakeDb };
 
 /** このテストで使う偽物の DB を差し替える(beforeEach などで呼ぶ) */
-export function useFakeDb(options: FakeDbOptions = {}): FakeDb {
+export function installFakeDb(options: FakeDbOptions = {}): FakeDb {
   holder.__fakeDb = fakeDb(options);
   return holder.__fakeDb;
 }
@@ -205,7 +205,7 @@ export function fakeLegacy(options: { results?: Record<string, LegacySpec> } & R
   // RPC(sql`select * from public.f(p_a => ${x}, ...)`)は、関数名と引数を rpcCalls に記録し、rpc の結果を返す
   const rpc = (rest.rpc ?? {}) as Record<string, LegacySpec>;
   const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
-  const db = useFakeDb({
+  const db = installFakeDb({
     results: Object.fromEntries(Object.entries(results ?? {}).map(([k, v]) => [k, fromLegacy(v)])),
     sql: (text, values, call) => {
       const fn = text.match(/public\.(\w+)\(/)?.[1];

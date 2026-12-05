@@ -10,7 +10,7 @@ const appUpdate = vi.fn();
 
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
 vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
-import { pgError, useFakeDb } from "@/lib/testing/fake-db";
+import { pgError, installFakeDb } from "@/lib/testing/fake-db";
 
 import { POST } from "./route";
 
@@ -35,7 +35,7 @@ beforeEach(() => {
     if (error) throw pgError("P0001", error.message);
     return undefined;
   };
-  useFakeDb({
+  installFakeDb({
     results: {
       "app_releases.select": () => release ?? undefined,
       "app_releases.update": write(releaseUpdate, () => releaseUpdateResult),
