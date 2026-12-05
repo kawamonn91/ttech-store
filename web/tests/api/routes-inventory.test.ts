@@ -5,6 +5,8 @@ import { webRoot } from "../support/env";
 import { MATRIX } from "./authz-matrix";
 
 const API_ROOT = path.join(webRoot, "src", "app", "api");
+/** 表で網羅しないルート。Better Auth の内部のルート(中身は Better Auth が決める)は、ログインのテスト(tests/api/auth/)で確かめる */
+const EXCLUDED = new Set(["auth/[...all]"]);
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -18,7 +20,9 @@ function routeFiles(dir: string): string[] {
 function inventory(): string[] {
   return routeFiles(API_ROOT).flatMap((file) => {
     const route = path.relative(API_ROOT, path.dirname(file)).split(path.sep).join("/");
-    const methods = [...readFileSync(file, "utf8").matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => m[1]);
+    if (EXCLUDED.has(route)) return [];
+    // export async function GET(...) と export const GET = ... の両方の形
+    const methods = [...readFileSync(file, "utf8").matchAll(/export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => m[1]);
     return methods.map((m) => `${m} ${route}`);
   }).sort();
 }
