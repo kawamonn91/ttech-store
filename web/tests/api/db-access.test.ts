@@ -1,6 +1,6 @@
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../support/env";
 import { resetFixtures } from "../support/http";
 import type { Fixtures } from "../support/fixtures";
@@ -17,6 +17,11 @@ let fx: Fixtures;
 beforeAll(async () => {
   fx = await resetFixtures();
   db = await import("../../src/lib/db");
+});
+
+// 入口が作った接続のプールを閉じる(残っていると Vitest が終わらない)
+afterAll(async () => {
+  await (globalThis as unknown as { ttechDb?: Kysely<unknown> }).ttechDb?.destroy();
 });
 
 /** PostgREST から(service role の鍵で)全行を読む */

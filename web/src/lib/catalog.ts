@@ -1,5 +1,5 @@
-import { clampPage } from "./db";
-import { publicClient } from "./supabase";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asAnon, clampPage, type Db } from "./db";
 import {
   mediaUrl,
   toDetail,
@@ -18,33 +18,45 @@ import {
  * Web ページと /api/v1 の両方がここを使う。
  */
 
-const APP_COLUMNS =
-  "id, slug, package_name, name, short_desc, description, icon_path, screenshots, download_count, rating_avg, rating_count, " +
-  "category:categories(slug, name), developer:developers(name)";
+/** アプリ一覧・詳細で読む列(カテゴリと開発者の名前を埋め込む) */
+function appQuery(trx: Db) {
+  return trx.selectFrom("apps").select((eb) => [
+    "apps.id",
+    "apps.slug",
+    "apps.package_name",
+    "apps.name",
+    "apps.short_desc",
+    "apps.description",
+    "apps.icon_path",
+    "apps.screenshots",
+    "apps.download_count",
+    "apps.rating_avg",
+    "apps.rating_count",
+    jsonObjectFrom(eb.selectFrom("categories").select(["categories.slug", "categories.name"]).whereRef("categories.id", "=", "apps.category_id")).as("category"),
+    jsonObjectFrom(eb.selectFrom("developers").select(["developers.name"]).whereRef("developers.user_id", "=", "apps.developer_id")).as("developer"),
+  ]);
+}
 
-const RELEASE_COLUMNS = "id, app_id, version_name, version_code, apk_size, min_sdk, permissions, release_notes, published_at";
+const RELEASE_COLUMNS = ["id", "app_id", "version_name", "version_code", "apk_size", "min_sdk", "permissions", "release_notes", "published_at"] as const;
 
 export type SortKey = "new" | "popular" | "rating";
 
-async function latestByApp(appIds: string[]): Promise<Map<string, ReleaseRow>> {
+async function latestByApp(trx: Db, appIds: string[]): Promise<Map<string, ReleaseRow>> {
   if (appIds.length === 0) return new Map();
-  const { data, error } = await publicClient().from("latest_releases").select(RELEASE_COLUMNS).in("app_id", appIds);
-  if (error) throw new Error(error.message);
-  return new Map((data as unknown as ReleaseRow[]).map((r) => [r.app_id, r]));
+  const rows = await trx.selectFrom("latest_releases").select(RELEASE_COLUMNS).where("app_id", "in", appIds).execute();
+  return new Map((rows as unknown as ReleaseRow[]).map((r) => [r.app_id, r]));
 }
 
-async function summaries(rows: AppRow[]): Promise<AppSummaryDto[]> {
-  const latest = await latestByApp(rows.map((r) => r.id));
+async function summaries(trx: Db, rows: AppRow[]): Promise<AppSummaryDto[]> {
+  const latest = await latestByApp(trx, rows.map((r) => r.id));
   return rows.map((r) => toSummary(r, latest.get(r.id)));
 }
 
 export async function listCategories(): Promise<CategoryDto[]> {
-  const { data, error } = await publicClient().from("categories").select("slug, name").order("sort_order");
-  if (error) throw new Error(error.message);
-  return data as CategoryDto[];
+  return asAnon((trx) => trx.selectFrom("categories").select(["slug", "name"]).orderBy("sort_order").execute());
 }
 
-/** PostgREST の or() フィルタを壊す文字を除く */
+/** 検索語から、LIKE のパターンや区切りとして働く文字を除く */
 export function sanitizeQuery(q: string): string {
   return q.replace(/[,()%*\\]/g, " ").trim().slice(0, 80);
 }
@@ -60,35 +72,46 @@ export interface ListOptions {
 
 export async function listApps(opts: ListOptions = {}): Promise<{ items: AppSummaryDto[]; total: number }> {
   const { limit, offset } = clampPage(opts);
-  const supabase = publicClient();
+  return asAnon(async (trx) => {
+    let categoryId: number | undefined;
+    if (opts.category) {
+      const category = await trx.selectFrom("categories").select("id").where("slug", "=", opts.category).executeTakeFirst();
+      if (!category) return { items: [], total: 0 };
+      categoryId = category.id;
+    }
+    const q = opts.q ? sanitizeQuery(opts.q) : "";
 
-  let categoryId: number | undefined;
-  if (opts.category) {
-    const { data } = await supabase.from("categories").select("id").eq("slug", opts.category).maybeSingle();
-    if (!data) return { items: [], total: 0 };
-    categoryId = data.id as number;
-  }
+    let query = appQuery(trx).where("apps.status", "=", "published");
+    let countQuery = trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("apps.status", "=", "published");
+    if (categoryId !== undefined) {
+      query = query.where("apps.category_id", "=", categoryId);
+      countQuery = countQuery.where("apps.category_id", "=", categoryId);
+    }
+    if (opts.featured) {
+      query = query.where("apps.featured", "=", true);
+      countQuery = countQuery.where("apps.featured", "=", true);
+    }
+    if (q) {
+      const pattern = `%${q}%`;
+      query = query.where((eb) => eb.or([eb("apps.name", "ilike", pattern), eb("apps.short_desc", "ilike", pattern)]));
+      countQuery = countQuery.where((eb) => eb.or([eb("apps.name", "ilike", pattern), eb("apps.short_desc", "ilike", pattern)]));
+    }
 
-  let query = supabase.from("apps").select(APP_COLUMNS, { count: "exact" }).eq("status", "published");
-  if (categoryId !== undefined) query = query.eq("category_id", categoryId);
-  if (opts.featured) query = query.eq("featured", true);
-  const q = opts.q ? sanitizeQuery(opts.q) : "";
-  if (q) query = query.or(`name.ilike.%${q}%,short_desc.ilike.%${q}%`);
+    switch (opts.sort ?? "new") {
+      case "popular":
+        query = query.orderBy("apps.download_count", "desc");
+        break;
+      case "rating":
+        query = query.orderBy("apps.rating_avg", "desc").orderBy("apps.rating_count", "desc");
+        break;
+      default:
+        query = query.orderBy("apps.created_at", "desc");
+    }
 
-  switch (opts.sort ?? "new") {
-    case "popular":
-      query = query.order("download_count", { ascending: false });
-      break;
-    case "rating":
-      query = query.order("rating_avg", { ascending: false }).order("rating_count", { ascending: false });
-      break;
-    default:
-      query = query.order("created_at", { ascending: false });
-  }
-
-  const { data, count, error } = await query.range(offset, offset + limit - 1);
-  if (error) throw new Error(error.message);
-  return { items: await summaries(data as unknown as AppRow[]), total: count ?? 0 };
+    const rows = await query.offset(offset).limit(limit).execute();
+    const { count } = await countQuery.executeTakeFirstOrThrow();
+    return { items: await summaries(trx, rows as unknown as AppRow[]), total: Number(count) };
+  });
 }
 
 export async function getHome() {
@@ -102,12 +125,12 @@ export async function getHome() {
 
 /** 公開中のアプリ1件を、URL用の名前(slug)かパッケージ名で引く */
 async function getPublishedApp(column: "slug" | "package_name", value: string): Promise<AppDetailDto | null> {
-  const { data, error } = await publicClient().from("apps").select(APP_COLUMNS).eq("status", "published").eq(column, value).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) return null;
-  const row = data as unknown as AppRow;
-  const latest = await latestByApp([row.id]);
-  return toDetail(row, latest.get(row.id));
+  return asAnon(async (trx) => {
+    const row = (await appQuery(trx).where("apps.status", "=", "published").where(`apps.${column}`, "=", value).executeTakeFirst()) as unknown as AppRow | undefined;
+    if (!row) return null;
+    const latest = await latestByApp(trx, [row.id]);
+    return toDetail(row, latest.get(row.id));
+  });
 }
 
 export function getAppBySlug(slug: string): Promise<AppDetailDto | null> {
@@ -120,20 +143,16 @@ export function getAppByPackage(packageName: string): Promise<AppDetailDto | nul
 
 /** 更新チェック用: 公開中で最新リリースを持つ全アプリの軽量一覧 */
 export async function getIndex(): Promise<IndexEntryDto[]> {
-  const supabase = publicClient();
-  const { data: apps, error } = await supabase
-    .from("apps")
-    .select("id, slug, package_name, name, icon_path")
-    .eq("status", "published");
-  if (error) throw new Error(error.message);
-  const rows = apps as unknown as { id: string; slug: string; package_name: string; name: string; icon_path: string | null }[];
-  const latest = await latestByApp(rows.map((r) => r.id));
+  return asAnon(async (trx) => {
+    const rows = await trx.selectFrom("apps").select(["id", "slug", "package_name", "name", "icon_path"]).where("status", "=", "published").execute();
+    const latest = await latestByApp(trx, rows.map((r) => r.id));
 
-  const items: IndexEntryDto[] = [];
-  for (const r of rows) {
-    const release = toLatest(latest.get(r.id));
-    if (!release) continue;
-    items.push({ slug: r.slug, packageName: r.package_name, name: r.name, iconUrl: mediaUrl(r.icon_path), latest: release });
-  }
-  return items;
+    const items: IndexEntryDto[] = [];
+    for (const r of rows) {
+      const release = toLatest(latest.get(r.id));
+      if (!release) continue;
+      items.push({ slug: r.slug, packageName: r.package_name, name: r.name, iconUrl: mediaUrl(r.icon_path), latest: release });
+    }
+    return items;
+  });
 }
