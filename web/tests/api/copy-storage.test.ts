@@ -58,6 +58,23 @@ describe("Supabase Storage の画像を R2 に複製する", () => {
     expect(await r2.getObject(r2.mediaKey("app-media", path))).toBeNull();
   });
 
+  it("日記の写真(diary-media)も、media/diary-media/ の下に入る", async () => {
+    const path = `diary/${crypto.randomUUID()}/${crypto.randomUUID()}.jpg`;
+    const body = Buffer.from("ffd8ffe0", "hex");
+    const up = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/diary-media/${path}`, {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "image/jpeg", "x-upsert": "true" },
+      body: new Uint8Array(body),
+    });
+    expect(up.ok).toBe(true);
+    const r = await copy.copyBucket({ bucket: "diary-media", env: scriptEnv, log: () => {} });
+    expect(r.failed).toBe(0);
+    const obj = await r2.getObject(r2.mediaKey("diary-media", path));
+    expect(obj).not.toBeNull();
+    expect(obj!.contentType).toBe("image/jpeg");
+    expect(Buffer.from(await new Response(obj!.body).arrayBuffer())).toEqual(body);
+  });
+
   it("知らない置き場の名前は止める", async () => {
     await expect(copy.copyBucket({ bucket: "apk", env: scriptEnv, log: () => {} })).rejects.toThrow("--bucket");
   });
