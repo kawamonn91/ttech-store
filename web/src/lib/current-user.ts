@@ -45,6 +45,8 @@ async function legacyFromCookies(): Promise<CurrentUser | null> {
   const supabase = await sessionClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return null;
+  // 切り替えのあとの BAN は Better Auth のセッションを消すだけで、Supabase のトークンは無効にならない。ここで断る
+  if (await isBanned(data.user.id)) return null;
   const { data: session } = await supabase.auth.getSession();
   return { id: data.user.id, email: data.user.email ?? null, aal: aalOf(session.session?.access_token) };
 }

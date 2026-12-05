@@ -8,8 +8,9 @@ let profiles: Record<string, { role: string; banned_at: string | null }>;
 
 vi.mock("./supabase", () => ({
   publicClient: () => ({ auth: { getUser } }),
-  sessionClient: vi.fn(),
+  sessionClient: async () => ({ auth: { getUser, getSession: async () => ({ data: { session: { access_token: legacyCookieToken } } }) } }),
 }));
+let legacyCookieToken = "";
 vi.mock("./auth", () => ({ auth: () => ({ api: { getSession } }) }));
 vi.mock("./mfa", () => ({ hasVerifiedTotp: async (id: string) => verifiedTotp.has(id) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -26,7 +27,7 @@ vi.mock("./db", () => ({
   },
 }));
 
-import { adminStatus, currentUserFromBearer } from "./current-user";
+import { adminStatus, currentUserFromBearer, currentUserFromCookies } from "./current-user";
 
 function jwt(payload: Record<string, unknown>): string {
   return ["e30", Buffer.from(JSON.stringify(payload)).toString("base64url"), "sig"].join(".");
@@ -101,6 +102,22 @@ describe("currentUserFromBearer(古い Supabase のトークン。LEGACY_SUPABAS
     banned.add("u1");
     getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: null } } });
     expect(await currentUserFromBearer(bearer(jwt({ aal: "aal2" })))).toBeNull();
+  });
+});
+
+describe("currentUserFromCookies(古い Supabase の Cookie。LEGACY_SUPABASE_AUTH=1)", () => {
+  beforeEach(() => vi.stubEnv("LEGACY_SUPABASE_AUTH", "1"));
+
+  it("Better Auth のセッションが無ければ Supabase の Cookie を見る", async () => {
+    legacyCookieToken = jwt({ aal: "aal2" });
+    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: "a@example.test" } } });
+    expect(await currentUserFromCookies()).toEqual({ id: "u1", email: "a@example.test", aal: "aal2" });
+  });
+
+  it("BAN 中なら null(切り替えのあとの BAN は Supabase のトークンを無効にしないため)", async () => {
+    banned.add("u1");
+    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: "a@example.test" } } });
+    expect(await currentUserFromCookies()).toBeNull();
   });
 });
 
