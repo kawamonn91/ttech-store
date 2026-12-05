@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { browserClient } from "@/lib/supabase-browser";
+import { removeTotp, startTotpEnrollment, verifyTotp } from "@/lib/auth-client";
 
 interface Factor {
   id: string;
@@ -29,16 +29,15 @@ export function TotpSetup({ initialFactor }: { initialFactor: Factor | null }) {
   async function startEnroll() {
     setBusy(true);
     setError(null);
-    const supabase = browserClient();
-    const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp" });
+    const result = await startTotpEnrollment();
     setBusy(false);
-    if (error || !data) {
-      setError("設定を開始できませんでした");
+    if (!result.ok) {
+      setError(result.message || "設定を開始できませんでした");
       return;
     }
-    setPendingFactorId(data.id);
-    setQrDataUrl(data.totp.qr_code);
-    setSecret(data.totp.secret);
+    setPendingFactorId(result.data.id);
+    setQrDataUrl(result.data.totp.qr_code);
+    setSecret(result.data.totp.secret);
     setStage("confirming");
   }
 
@@ -47,17 +46,10 @@ export function TotpSetup({ initialFactor }: { initialFactor: Factor | null }) {
     if (!pendingFactorId) return;
     setBusy(true);
     setError(null);
-    const supabase = browserClient();
-    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId: pendingFactorId });
-    if (challengeError || !challenge) {
-      setBusy(false);
-      setError("確認に失敗しました");
-      return;
-    }
-    const { error } = await supabase.auth.mfa.verify({ factorId: pendingFactorId, challengeId: challenge.id, code });
+    const result = await verifyTotp(pendingFactorId, code);
     setBusy(false);
-    if (error) {
-      setError("コードが正しくありません");
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
     setFactor({ id: pendingFactorId, status: "verified" });
@@ -69,11 +61,10 @@ export function TotpSetup({ initialFactor }: { initialFactor: Factor | null }) {
     if (!factor) return;
     if (!window.confirm("2段階認証を無効にしますか?")) return;
     setBusy(true);
-    const supabase = browserClient();
-    const { error } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
+    const result = await removeTotp(factor.id);
     setBusy(false);
-    if (error) {
-      setError("解除に失敗しました");
+    if (!result.ok) {
+      setError(result.message || "解除に失敗しました");
       return;
     }
     setFactor(null);
@@ -82,11 +73,14 @@ export function TotpSetup({ initialFactor }: { initialFactor: Factor | null }) {
 
   if (factor) {
     return (
-      <div className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3">
-        <span className="text-sm">2段階認証: 有効</span>
-        <button onClick={unenroll} disabled={busy} className="text-sm text-danger underline disabled:opacity-60">
-          無効にする
-        </button>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3">
+          <span className="text-sm">2段階認証: 有効</span>
+          <button onClick={unenroll} disabled={busy} className="text-sm text-danger underline disabled:opacity-60">
+            無効にする
+          </button>
+        </div>
+        {error && <p className="text-sm text-danger">{error}</p>}
       </div>
     );
   }
@@ -96,7 +90,7 @@ export function TotpSetup({ initialFactor }: { initialFactor: Factor | null }) {
       <form onSubmit={confirmEnrollment} className="space-y-3 rounded-xl border border-border bg-surface p-4">
         <p className="text-sm text-muted">認証アプリ(Google Authenticator 等)でQRコードを読み取り、表示された6桁のコードを入力してください。</p>
         {qrDataUrl && (
-          // data.totp.qr_code は Supabase が既に完成した data: URI を返す(自前でラップしない)
+          // qr_code はサーバーが完成した data: URI(SVG)で返す(自前でラップしない)
           // eslint-disable-next-line @next/next/no-img-element
           <img src={qrDataUrl} alt="QRコード" className="h-40 w-40" />
         )}
