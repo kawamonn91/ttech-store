@@ -16,6 +16,7 @@
     "test:db": "supabase db reset --workdir .. && supabase test db --workdir ..",
     "test:api": "vitest run --config vitest.api.config.ts",
     "test:smoke": "vitest run --config vitest.smoke.config.ts",
+    "test:migration": "vitest run --config vitest.migration.config.ts",
     "local-env": "node scripts/write-local-env.mjs",
     "db:types": "node scripts/db-types.mjs"
   },
