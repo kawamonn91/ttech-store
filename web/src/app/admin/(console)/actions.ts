@@ -5,9 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ensureAdminDeveloper } from "@/lib/admin";
 import { DEVELOPER_LIMITS, PACKAGE_RE, SLUG_RE } from "@/lib/app-rules";
-import { isUniqueViolation } from "@/lib/db";
+import { asService, isUniqueViolation } from "@/lib/db";
 import { ModerationError, setAppStatus as setAppStatusWithAudit } from "@/lib/moderation";
-import { getAdminUser, serviceClient } from "@/lib/supabase";
+import { getAdminUser } from "@/lib/supabase";
 
 async function requireAdminOrThrow() {
   const admin = await getAdminUser();
@@ -40,24 +40,40 @@ export async function createApp(_prev: ActionState, form: FormData): Promise<Act
   const f = parsed.data;
 
   await ensureAdminDeveloper(admin);
-  const { data, error } = await serviceClient()
-    .from("apps")
-    .insert({
-      slug: f.slug,
-      package_name: f.packageName,
-      name: f.name,
-      short_desc: f.shortDesc,
-      description: f.description,
-      category_id: f.categoryId ?? null,
-      developer_id: admin.id,
-      status: "draft",
-    })
-    .select("id")
-    .single();
-  if (error) {
+  let id: string;
+  try {
+    const created = await asService((trx) =>
+      trx
+        .insertInto("apps")
+        .values({
+          slug: f.slug,
+          package_name: f.packageName,
+          name: f.name,
+          short_desc: f.shortDesc,
+          description: f.description,
+          category_id: f.categoryId ?? null,
+          developer_id: admin.id,
+          status: "draft",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow(),
+    );
+    id = created.id;
+  } catch (e) {
+    const error = e as { code?: string; message: string };
     return { error: isUniqueViolation(error) ? "同じスラッグまたはパッケージ名のアプリが既にあります" : error.message };
   }
-  redirect(`/admin/apps/${data.id}`);
+  redirect(`/admin/apps/${id}`);
+}
+
+/** DB の更新を行い、失敗したら画面に出す文言を返す */
+async function tryUpdate(run: () => Promise<unknown>): Promise<ActionState | null> {
+  try {
+    await run();
+    return null;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 export async function updateApp(appId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
@@ -66,11 +82,16 @@ export async function updateApp(appId: string, _prev: ActionState, form: FormDat
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const f = parsed.data;
 
-  const { error } = await serviceClient()
-    .from("apps")
-    .update({ name: f.name, short_desc: f.shortDesc, description: f.description, category_id: f.categoryId ?? null })
-    .eq("id", appId);
-  if (error) return { error: error.message };
+  const failed = await tryUpdate(() =>
+    asService((trx) =>
+      trx
+        .updateTable("apps")
+        .set({ name: f.name, short_desc: f.shortDesc, description: f.description, category_id: f.categoryId ?? null })
+        .where("id", "=", appId)
+        .execute(),
+    ),
+  );
+  if (failed) return failed;
   revalidatePath(`/admin/apps/${appId}`);
   return {};
 }
@@ -79,7 +100,7 @@ export async function updateApp(appId: string, _prev: ActionState, form: FormDat
 export async function setAppStatus(appId: string, status: "published" | "suspended"): Promise<ActionState> {
   const admin = await requireAdminOrThrow();
   try {
-    await setAppStatusWithAudit(serviceClient(), admin, appId, status);
+    await setAppStatusWithAudit(admin, appId, status);
   } catch (e) {
     if (e instanceof ModerationError) return { error: e.message };
     throw e;
@@ -91,8 +112,8 @@ export async function setAppStatus(appId: string, status: "published" | "suspend
 
 export async function setFeatured(appId: string, featured: boolean): Promise<ActionState> {
   await requireAdminOrThrow();
-  const { error } = await serviceClient().from("apps").update({ featured }).eq("id", appId);
-  if (error) return { error: error.message };
+  const failed = await tryUpdate(() => asService((trx) => trx.updateTable("apps").set({ featured }).where("id", "=", appId).execute()));
+  if (failed) return failed;
   revalidatePath(`/admin/apps/${appId}`);
   return {};
 }
@@ -103,19 +124,19 @@ export async function saveMedia(
   change: { icon?: string; addScreenshot?: string; removeScreenshot?: string },
 ): Promise<ActionState> {
   await requireAdminOrThrow();
-  const supabase = serviceClient();
-  const { data: app } = await supabase.from("apps").select("screenshots").eq("id", appId).maybeSingle();
+  const app = await asService((trx) => trx.selectFrom("apps").select("screenshots").where("id", "=", appId).executeTakeFirst());
   if (!app) return { error: "アプリが見つかりません" };
 
-  const update: Record<string, unknown> = {};
+  const update: { icon_path?: string; screenshots?: string[] } = {};
   if (change.icon) update.icon_path = change.icon;
   let shots: string[] = app.screenshots ?? [];
   if (change.addScreenshot) shots = [...shots, change.addScreenshot].slice(0, DEVELOPER_LIMITS.maxScreenshots);
   if (change.removeScreenshot) shots = shots.filter((s) => s !== change.removeScreenshot);
   if (change.addScreenshot || change.removeScreenshot) update.screenshots = shots;
+  if (Object.keys(update).length === 0) return {};
 
-  const { error } = await supabase.from("apps").update(update).eq("id", appId);
-  if (error) return { error: error.message };
+  const failed = await tryUpdate(() => asService((trx) => trx.updateTable("apps").set(update).where("id", "=", appId).execute()));
+  if (failed) return failed;
   revalidatePath(`/admin/apps/${appId}`);
   return {};
 }

@@ -1,4 +1,5 @@
 import type { DbUser } from "../db";
+import { fakeSupabase } from "./fake-supabase";
 
 /**
  * 単体テスト用の、Kysely の DB の偽物(fake-supabase.ts の Kysely 版)。
@@ -168,4 +169,43 @@ export function fakeDbModule(original: Record<string, unknown>) {
       get: (_t, prop) => Reflect.get(active().module.sql, prop),
     }),
   };
+}
+
+// ---------------------------------------------------------------- 書き換え前のテストの移し替え用
+
+/** supabase-js の頃の結果の書き方({ data, error, count })。error は pg のエラーとして投げる */
+export type LegacySpec = { data?: unknown; error?: { message: string; code?: string } | null; count?: number | null } | ((c: FakeDbCall) => LegacySpec);
+
+export function fromLegacy(spec: LegacySpec) {
+  return (call: FakeDbCall): unknown => {
+    const r = typeof spec === "function" ? spec(call) : spec;
+    if (typeof r === "function") return undefined;
+    if (r?.error) throw pgError(r.error.code ?? "XX000", r.error.message);
+    if (r && r.count !== undefined && r.count !== null && !("data" in r)) return { count: r.count };
+    return r?.data ?? undefined;
+  };
+}
+
+/** 件数の問い合わせか(select に式の関数を渡している) */
+export function isCountQuery(c: FakeDbCall): boolean {
+  return c.chain.some(([m, a]) => m === "select" && typeof a[0] === "function");
+}
+
+const supabaseHolder = globalThis as unknown as { __fakeSupabaseClient?: unknown };
+
+/**
+ * DB は fake-db、Auth と Storage は fake-supabase で記録する。results は supabase-js の頃の書き方のまま。
+ * テストファイルで serviceClient を差し替えて使う:
+ *   vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => legacySupabaseClient() }));
+ */
+export function fakeLegacy(options: { results?: Record<string, LegacySpec> } & Record<string, unknown> = {}) {
+  const { results, ...rest } = options;
+  const supabase = fakeSupabase(rest as Parameters<typeof fakeSupabase>[0]);
+  supabaseHolder.__fakeSupabaseClient = supabase.client;
+  const db = useFakeDb({ results: Object.fromEntries(Object.entries(results ?? {}).map(([k, v]) => [k, fromLegacy(v)])) });
+  return { db, callsTo: db.callsTo, authCalls: supabase.authCalls, storageCalls: supabase.storageCalls, client: supabase.client };
+}
+
+export function legacySupabaseClient(): never {
+  return supabaseHolder.__fakeSupabaseClient as never;
 }

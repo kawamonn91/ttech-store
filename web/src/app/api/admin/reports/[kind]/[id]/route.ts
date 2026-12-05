@@ -3,7 +3,6 @@ import { requireAdmin } from "@/lib/admin";
 import { adminError } from "@/lib/admin-api";
 import { jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { resolveReport } from "@/lib/moderation";
-import { serviceClient } from "@/lib/supabase";
 
 const Kind = z.enum(["diary", "review"]);
 const Body = z.object({
@@ -22,7 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ kin
   const body = await parseJsonBody(request, Body);
   if (!body.success) return jsonError("リクエストが不正です", 400);
   try {
-    await resolveReport(serviceClient(), auth.admin, parsedKind.data, id, body.data.action, body.data.reason);
+    await resolveReport(auth.admin, parsedKind.data, id, body.data.action, body.data.reason);
     return jsonOk({ ok: true });
   } catch (e) {
     return adminError(e);

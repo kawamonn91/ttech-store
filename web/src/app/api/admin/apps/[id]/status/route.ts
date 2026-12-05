@@ -4,7 +4,6 @@ import { adminError } from "@/lib/admin-api";
 import { isUuid } from "@/lib/db";
 import { jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { setAppStatus } from "@/lib/moderation";
-import { serviceClient } from "@/lib/supabase";
 
 const Body = z.object({ status: z.enum(["published", "suspended"]) });
 
@@ -17,7 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = await parseJsonBody(request, Body);
   if (!body.success) return jsonError("リクエストが不正です", 400);
   try {
-    await setAppStatus(serviceClient(), auth.admin, id, body.data.status);
+    await setAppStatus(auth.admin, id, body.data.status);
     return jsonOk({ ok: true });
   } catch (e) {
     return adminError(e);

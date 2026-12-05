@@ -132,7 +132,7 @@ describe("入力の検証", () => {
     expect((await ban.POST(req("POST", { reason: "あ".repeat(501) }), ctx({ id: UID }))).status).toBe(400);
     expect(ops.banUser).not.toHaveBeenCalled();
     expect((await ban.POST(req("POST"), ctx({ id: UID }))).status).toBe(200);
-    expect(ops.banUser).toHaveBeenCalledWith(expect.anything(), admin.admin, UID, "");
+    expect(ops.banUser).toHaveBeenCalledWith(admin.admin, UID, "");
   });
 
   it("日記の一覧: userId がUUIDでなければ 400", async () => {
@@ -144,15 +144,15 @@ describe("入力の検証", () => {
 describe("操作の呼び出し", () => {
   it("BAN/解除は、操作した管理者を渡す", async () => {
     await ban.POST(req("POST", { reason: "迷惑" }), ctx({ id: UID }));
-    expect(ops.banUser).toHaveBeenCalledWith(expect.anything(), admin.admin, UID, "迷惑");
+    expect(ops.banUser).toHaveBeenCalledWith(admin.admin, UID, "迷惑");
     await unban.POST(req("POST"), ctx({ id: UID }));
-    expect(ops.unbanUser).toHaveBeenCalledWith(expect.anything(), admin.admin, UID);
+    expect(ops.unbanUser).toHaveBeenCalledWith(admin.admin, UID);
   });
 
   it("報告の処理は、種類・ID・アクション・理由を渡す", async () => {
     const res = await reportAction.POST(req("POST", { action: "ban_author", reason: "嫌がらせ" }), ctx({ kind: "review", id: "42" }));
     expect(res.status).toBe(200);
-    expect(ops.resolveReport).toHaveBeenCalledWith(expect.anything(), admin.admin, "review", "42", "ban_author", "嫌がらせ");
+    expect(ops.resolveReport).toHaveBeenCalledWith(admin.admin, "review", "42", "ban_author", "嫌がらせ");
   });
 
   it("ユーザー一覧: 検索語・BAN絞り込み・ページングを渡す。limit は100まで", async () => {
