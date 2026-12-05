@@ -25,7 +25,8 @@ const r2Agent = new Agent({ connect: { family: 4 } });
 
 function objectUrl(key: string): URL {
   const encoded = key.split("/").map(encodeURIComponent).join("/");
-  return new URL(`https://${env.r2AccountId()}.r2.cloudflarestorage.com/${env.r2Bucket()}/${encoded}`);
+  const base = env.r2Endpoint() ?? `https://${env.r2AccountId()}.r2.cloudflarestorage.com`;
+  return new URL(`${base}/${env.r2Bucket()}/${encoded}`);
 }
 
 async function presign(method: "GET" | "PUT", key: string, expiresSeconds: number) {
