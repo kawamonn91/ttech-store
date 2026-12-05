@@ -8,9 +8,9 @@ begin;
 select plan(18);
 
 -- ---------------------------------------------------------------- フィクスチャ
-insert into auth.users (id, aud, role, email) values
-  ('d1000000-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'dev-carol@example.com'),
-  ('d2000000-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'dev-dave@example.com');
+insert into public.ba_user (id, name, email) values
+  ('d1000000-0000-0000-0000-00000000000d', '', 'dev-carol@example.com'),
+  ('d2000000-0000-0000-0000-00000000000d', '', 'dev-dave@example.com');
 
 insert into public.developers (user_id, name, contact_email, status)
 values ('d1000000-0000-0000-0000-00000000000d', 'Carol Apps', 'dev-carol@example.com', 'approved');
@@ -115,8 +115,8 @@ select throws_ok(
 
 -- 5d. diary_are_friends は当事者以外の関係を問い合わせても false を返す
 reset role;
-insert into auth.users (id, aud, role, email) values
-  ('d3000000-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'dev-eve@example.com');
+insert into public.ba_user (id, name, email) values
+  ('d3000000-0000-0000-0000-00000000000d', '', 'dev-eve@example.com');
 insert into public.diary_friendships (requester_id, addressee_id, status) values
   ('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'accepted');
 select set_config('request.jwt.claims', '{"sub":"d3000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);

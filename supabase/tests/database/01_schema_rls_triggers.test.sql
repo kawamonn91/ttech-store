@@ -4,11 +4,11 @@ begin;
 select plan(22);
 
 -- ---------------------------------------------------------------- フィクスチャ(postgres 権限で投入)
-insert into auth.users (id, aud, role, email) values
-  ('00000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'admin@example.com'),
-  ('00000000-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'dev@example.com'),
-  ('00000000-0000-0000-0000-0000000000e1', 'authenticated', 'authenticated', 'user1@example.com'),
-  ('00000000-0000-0000-0000-0000000000e2', 'authenticated', 'authenticated', 'user2@example.com');
+insert into public.ba_user (id, name, email) values
+  ('00000000-0000-0000-0000-00000000000a', '', 'admin@example.com'),
+  ('00000000-0000-0000-0000-00000000000d', '', 'dev@example.com'),
+  ('00000000-0000-0000-0000-0000000000e1', '', 'user1@example.com'),
+  ('00000000-0000-0000-0000-0000000000e2', '', 'user2@example.com');
 
 update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-00000000000a';
 

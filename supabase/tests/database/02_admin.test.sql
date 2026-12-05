@@ -8,10 +8,10 @@ begin;
 select plan(27);
 
 -- ---------------------------------------------------------------- フィクスチャ(postgres 権限で投入)
-insert into auth.users (id, aud, role, email) values
-  ('a1000000-0000-0000-0000-00000000000a', 'authenticated', 'authenticated', 'adm-alice@example.com'),
-  ('b1000000-0000-0000-0000-00000000000b', 'authenticated', 'authenticated', 'adm-bob@example.com'),
-  ('e1000000-0000-0000-0000-00000000000e', 'authenticated', 'authenticated', 'adm-admin@example.com');
+insert into public.ba_user (id, name, email) values
+  ('a1000000-0000-0000-0000-00000000000a', '', 'adm-alice@example.com'),
+  ('b1000000-0000-0000-0000-00000000000b', '', 'adm-bob@example.com'),
+  ('e1000000-0000-0000-0000-00000000000e', '', 'adm-admin@example.com');
 update public.profiles set role = 'admin' where id = 'e1000000-0000-0000-0000-00000000000e';
 update public.profiles set display_name = 'アリス' where id = 'a1000000-0000-0000-0000-00000000000a';
 
