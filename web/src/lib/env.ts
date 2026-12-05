@@ -15,6 +15,8 @@ export const env = {
   publicSupabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
   supabaseAnonKey: () => required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
   supabaseServiceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY"),
+  /** Web が PostgreSQL に直接つなぐ接続文字列(ロール ttech_web) */
+  databaseUrl: () => required("DATABASE_URL"),
 
   r2AccountId: () => required("R2_ACCOUNT_ID"),
   r2AccessKeyId: () => required("R2_ACCESS_KEY_ID"),

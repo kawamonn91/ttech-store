@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Supabase(PostgREST)から読んだ行を扱うための小さな道具。
+// DB から読んだ行を扱うための小さな道具(src/lib/db/index.ts から出し直している)。
 
 /** 埋め込み(1対1の関連)は、オブジェクトでも1要素の配列でも返ることがあるため、どちらでも1件として取り出す */
 export function first<T>(value: T | T[] | null | undefined): T | null {
