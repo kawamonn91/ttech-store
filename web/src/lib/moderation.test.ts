@@ -2,13 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { banUser, deleteDiaryEntry, ModerationError, resolveReport, setAppStatus, setDeveloperStatus, unbanUser } from "./moderation";
 import { fakeLegacy } from "./testing/fake-db";
 
-// DB は fake-db、Auth(BAN)と Storage(写真)は fake-supabase で記録する
+// DB は fake-db(BAN でセッションを消すのも DB)、Storage(移行前の写真)は fake-supabase で記録する
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 const r2 = vi.hoisted(() => ({ deleteObject: vi.fn(async () => {}) }));
 vi.mock("./r2", async (o) => ({ ...(await o<typeof import("./r2")>()), deleteObject: r2.deleteObject }));
 vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => (globalThis as unknown as { __fakeSupabaseClient?: unknown }).__fakeSupabaseClient }));
 
 const admin = { id: "admin-1", email: "admin@example.com" };
+
+/** ba_session を消した相手のユーザーの ID(BAN でセッションを無効にした人) */
+function sessionDeletesFor(fake: ReturnType<typeof fakeLegacy>): unknown[] {
+  return fake.callsTo("ba_session", "delete").flatMap((c) => c.chain.filter(([m, a]) => m === "where" && a[0] === "userId").map(([, a]) => a[2]));
+}
 
 async function rejection(promise: Promise<unknown>): Promise<ModerationError> {
   try {
@@ -21,14 +26,14 @@ async function rejection(promise: Promise<unknown>): Promise<ModerationError> {
 }
 
 describe("banUser", () => {
-  it("プロフィールに BAN を記録し、Auth も BAN し、監査ログを残す", async () => {
+  it("プロフィールに BAN を記録し、その人のセッションを全部消し、監査ログを残す", async () => {
     const fake = fakeLegacy({ results: { "profiles.select": { data: { id: "u1", role: "user", banned_at: null } } } });
     await banUser(admin, "u1", "迷惑行為");
 
     const update = fake.callsTo("profiles", "update")[0];
     expect((update.payload as Record<string, unknown>).ban_reason).toBe("迷惑行為");
     expect((update.payload as Record<string, unknown>).banned_at).toEqual(expect.any(String));
-    expect(fake.authCalls[0]).toEqual({ fn: "updateUserById", args: ["u1", { ban_duration: "876000h" }] });
+    expect(sessionDeletesFor(fake)).toEqual(["u1"]);
     const log = fake.callsTo("admin_audit_log", "insert")[0].payload as Record<string, unknown>;
     expect(log).toMatchObject({ admin_id: "admin-1", action: "user.ban", target_type: "user", target_id: "u1" });
   });
@@ -37,7 +42,7 @@ describe("banUser", () => {
     const fake = fakeLegacy();
     expect((await rejection(banUser(admin, "admin-1", "x"))).status).toBe(409);
     expect(fake.db.calls).toHaveLength(0);
-    expect(fake.authCalls).toHaveLength(0);
+    expect(sessionDeletesFor(fake)).toEqual([]);
   });
 
   it("ほかの管理者もBANできない", async () => {
@@ -45,7 +50,7 @@ describe("banUser", () => {
     const error = await rejection(banUser(admin, "admin-2", "x"));
     expect(error.status).toBe(409);
     expect(fake.callsTo("profiles", "update")).toHaveLength(0);
-    expect(fake.authCalls).toHaveLength(0);
+    expect(sessionDeletesFor(fake)).toEqual([]);
   });
 
   it("存在しないユーザーは 404", async () => {
@@ -53,18 +58,17 @@ describe("banUser", () => {
     expect((await rejection(banUser(admin, "nobody", ""))).status).toBe(404);
   });
 
-  it("Auth のBANに失敗したら、その旨を返す(RLS側の制限は既に効いている)", async () => {
+  it("セッションを消せなかったら、その旨を返す(RLS側の制限は既に効いている)", async () => {
     const fake = fakeLegacy({
-      results: { "profiles.select": { data: { id: "u1", role: "user" } } },
-      authAdmin: { updateUserById: () => ({ data: null, error: { message: "auth down" } }) },
+      results: { "profiles.select": { data: { id: "u1", role: "user" } }, "ba_session.delete": { error: { message: "db down" } } },
     });
     const error = await rejection(banUser(admin, "u1", "x"));
-    expect(error.status).toBe(502);
+    expect(error.status).toBe(500);
     expect(error.message).toContain("データへのアクセスは止めました");
     expect(fake.callsTo("admin_audit_log", "insert")).toHaveLength(0);
   });
 
-  it("プロフィールの更新に失敗したら Auth には触れない", async () => {
+  it("プロフィールの更新に失敗したらセッションには触れない", async () => {
     const fake = fakeLegacy({
       results: {
         "profiles.select": { data: { id: "u1", role: "user" } },
@@ -72,7 +76,7 @@ describe("banUser", () => {
       },
     });
     expect((await rejection(banUser(admin, "u1", "x"))).status).toBe(500);
-    expect(fake.authCalls).toHaveLength(0);
+    expect(sessionDeletesFor(fake)).toEqual([]);
   });
 });
 
@@ -80,7 +84,7 @@ describe("unbanUser", () => {
   it("Auth のBANを外し、プロフィールを元に戻し、監査ログを残す", async () => {
     const fake = fakeLegacy({ results: { "profiles.select": { data: { id: "u1", banned_at: "t" } } } });
     await unbanUser(admin, "u1");
-    expect(fake.authCalls[0]).toEqual({ fn: "updateUserById", args: ["u1", { ban_duration: "none" }] });
+    expect(sessionDeletesFor(fake)).toEqual([]);
     expect(fake.callsTo("profiles", "update")[0].payload).toEqual({ banned_at: null, ban_reason: null });
     expect((fake.callsTo("admin_audit_log", "insert")[0].payload as Record<string, unknown>).action).toBe("user.unban");
   });
@@ -138,7 +142,7 @@ describe("resolveReport: ひとこと日記", () => {
     await resolveReport(admin, "diary", "r1", "dismiss");
     expect(fake.callsTo("diary_reports", "update")[0].payload).toEqual({ status: "dismissed" });
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(0);
-    expect(fake.authCalls).toHaveLength(0);
+    expect(sessionDeletesFor(fake)).toEqual([]);
   });
 
   it("delete_content: 投稿を削除し、actioned にする", async () => {
@@ -165,7 +169,7 @@ describe("resolveReport: ひとこと日記", () => {
       results: { "diary_reports.select": { data: report }, "profiles.select": { data: { id: "u1", role: "user" } } },
     });
     await resolveReport(admin, "diary", "r1", "ban_author", "嫌がらせ");
-    expect(fake.authCalls[0].args[0]).toBe("u1");
+    expect(sessionDeletesFor(fake)).toEqual(["u1"]);
     expect(fake.callsTo("diary_reports", "update")[0].payload).toEqual({ status: "actioned" });
   });
 
@@ -205,7 +209,7 @@ describe("resolveReport: レビュー", () => {
       },
     });
     await resolveReport(admin, "review", "5", "ban_author");
-    expect(fake.authCalls[0].args[0]).toBe("u9");
+    expect(sessionDeletesFor(fake)).toEqual(["u9"]);
   });
 });
 

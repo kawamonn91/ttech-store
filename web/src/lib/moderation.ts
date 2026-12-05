@@ -3,7 +3,8 @@ import { deleteObject, mediaKey } from "./r2";
 import { serviceClient, type AdminUser } from "./supabase";
 
 // 管理者の操作(BAN・投稿の削除・通報の処理・状態の変更)。DB は asService、
-// ログインの停止(Auth)と写真の削除(Storage)は、まだ Supabase を使う(フェーズ2・4 で置き換える)。
+// ログインの停止は Better Auth の表(セッションを消す。ログインはセッションを作るときのフックで断る)。
+// 写真の削除は R2 と、移行前の写真のために Supabase Storage(フェーズ6 で外す)。
 
 /** 管理操作の失敗。message は管理者にそのまま見せてよい文言 */
 export class ModerationError extends Error {
@@ -16,7 +17,6 @@ export class ModerationError extends Error {
 }
 
 /** Supabase Auth の ban_duration(約100年 = 実質、解除するまで永久) */
-const BAN_FOREVER = "876000h";
 
 /** DB の操作が失敗したら、管理者に見せる文言の ModerationError にする */
 async function orFail<T>(run: () => Promise<T>, message: string, status = 500): Promise<T> {
@@ -67,20 +67,17 @@ export async function banUser(admin: AdminUser, targetId: string, reason: string
     "BANに失敗しました",
   );
 
-  const { error: authError } = await serviceClient().auth.admin.updateUserById(targetId, { ban_duration: BAN_FOREVER });
-  if (authError) {
-    // 利用者側のRLS制限はすでに効いている。ログイン側の制限だけ失敗したことを伝える
-    throw new ModerationError(`データへのアクセスは止めましたが、ログインの停止に失敗しました: ${authError.message}`, 502);
-  }
+  // 持っているセッションも全部無効にする(BAN 中は新しいセッションも作れない)
+  await orFail(
+    () => asService((trx) => trx.deleteFrom("ba_session").where("userId", "=", targetId).execute()),
+    "データへのアクセスは止めましたが、ログイン中のセッションを消せませんでした",
+  );
   await audit(admin, "user.ban", "user", targetId, { reason });
 }
 
 export async function unbanUser(admin: AdminUser, targetId: string): Promise<void> {
   const target = await asService((trx) => trx.selectFrom("profiles").select(["id", "banned_at"]).where("id", "=", targetId).executeTakeFirst());
   if (!target) throw new ModerationError("ユーザーが見つかりません", 404);
-
-  const { error: authError } = await serviceClient().auth.admin.updateUserById(targetId, { ban_duration: "none" });
-  if (authError) throw new ModerationError(`ログインの停止を解除できませんでした: ${authError.message}`, 502);
 
   await orFail(
     () => asService((trx) => trx.updateTable("profiles").set({ banned_at: null, ban_reason: null }).where("id", "=", targetId).execute()),

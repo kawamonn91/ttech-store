@@ -5,6 +5,7 @@ import type { DB } from "./db/schema";
 import { ModerationError } from "./moderation";
 import type { Finding } from "./policy";
 import { headObject, mediaKey, presignDownload } from "./r2";
+import { authUserInfo } from "./auth-users";
 import { serviceClient } from "./supabase";
 
 /**
@@ -104,10 +105,9 @@ export async function listUsers(opts: { q?: string; bannedOnly?: boolean; limit?
 export async function getUserDetail(id: string) {
   const [profile, authData] = await Promise.all([
     asService((trx) => trx.selectFrom("profiles").select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"]).where("id", "=", id).executeTakeFirst()),
-    serviceClient().auth.admin.getUserById(id).then((r) => r.data),
+    authUserInfo(id),
   ]);
   if (!profile) throw new ModerationError("ユーザーが見つかりません", 404);
-  const user = authData?.user;
 
   const count = (query: (trx: Db) => Promise<{ count: number | string }>) => asService(async (trx) => Number((await query(trx)).count));
   const countAll = { count: sql<number>`count(*)` };
@@ -150,13 +150,13 @@ export async function getUserDetail(id: string) {
 
   return {
     id: profile.id as string,
-    email: user?.email ?? null,
-    emailConfirmed: Boolean(user?.email_confirmed_at),
+    email: authData?.email ?? null,
+    emailConfirmed: Boolean(authData?.emailVerified),
     displayName: (profile.display_name as string) ?? "",
     role: profile.role as string,
-    provider: (user?.app_metadata?.provider as string | undefined) ?? "email",
+    provider: authData?.provider ?? "email",
     createdAt: profile.created_at as string,
-    lastSignInAt: user?.last_sign_in_at ?? null,
+    lastSignInAt: authData?.lastSignInAt ?? null,
     bannedAt: (profile.banned_at as string | null) ?? null,
     banReason: (profile.ban_reason as string | null) ?? null,
     developer: developer

@@ -4,6 +4,8 @@ import { ModerationError } from "./moderation";
 import { fakeLegacy, type FakeDbCall } from "./testing/fake-db";
 
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+const authInfo = vi.hoisted(() => vi.fn());
+vi.mock("./auth-users", () => ({ authUserInfo: authInfo }));
 vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => (globalThis as unknown as { __fakeSupabaseClient?: unknown }).__fakeSupabaseClient }));
 
 describe("listUsers", () => {
@@ -192,13 +194,8 @@ describe("getUserDetail", () => {
         "downloads.select": { count: 9 },
         "developers.select": { data: null },
       },
-      authAdmin: {
-        getUserById: () => ({
-          data: { user: { email: "alice@example.com", email_confirmed_at: "t", last_sign_in_at: "2026-09-20T00:00:00Z", app_metadata: { provider: "google" } } },
-          error: null,
-        }),
-      },
     });
+    authInfo.mockResolvedValueOnce({ email: "alice@example.com", emailVerified: true, provider: "google", lastSignInAt: "2026-09-20T00:00:00Z", totpVerified: false });
     const detail = await getUserDetail("u1");
     expect(detail).toMatchObject({
       id: "u1", email: "alice@example.com", emailConfirmed: true, provider: "google", displayName: "アリス", developer: null,
