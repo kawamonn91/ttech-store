@@ -22,14 +22,10 @@ val storeWebBase: String = localProperties.getProperty("storeWebBase") ?: "https
 val googleWebClientId: String = localProperties.getProperty("googleWebClientId") ?: ""
 
 /**
- * Supabase の URL と anon キー。anon キーは「公開してよい」設計の値(RLSで保護される)で、
- * Web版でもブラウザに配信している値と同じもの。local.properties で上書きもできる。
- * 2026-10 に Supabase をストアのサーバーへ移し、Web と同じ store.kawamonn.com で公開している
- * (以前のクラウドの Supabase の URL・キーでは、Web の API がトークンを受け付けない)。
+ * ログインの API(GoTrue と同じ形。中身はストアの Web の Better Auth)。local.properties の authBase で上書きできる。
+ * 0.7.0 までは Supabase Auth(/auth/v1/)を直接呼んでいた。
  */
-val supabaseUrl: String = localProperties.getProperty("supabaseUrl") ?: "https://store.kawamonn.com"
-val supabaseAnonKey: String = localProperties.getProperty("supabaseAnonKey")
-    ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzkyODE2MzQzLCJleHAiOjIxMDgxNzYzNDN9.TQnbjof6KJ_5GcdguES_GHSELU4GF4700NSUsziiS5c"
+val authBase: String = localProperties.getProperty("authBase") ?: "https://store.kawamonn.com/api/v1/auth/"
 
 /**
  * リリース署名の情報。keystore.properties は .gitignore 済みで鍵はリポジトリに入らない。
@@ -56,14 +52,13 @@ android {
         applicationId = "com.kawamonn.store"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.6.4"
+        versionCode = 12
+        versionName = "0.7.0"
 
         buildConfigField("String", "STORE_API_BASE", "\"$storeApiBase\"")
         buildConfigField("String", "STORE_WEB_BASE", "\"$storeWebBase\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
-        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "AUTH_BASE", "\"$authBase\"")
     }
 
     signingConfigs {

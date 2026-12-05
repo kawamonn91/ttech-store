@@ -50,7 +50,7 @@ class AppContainer(private val app: Application) {
     /** ホーム画面のバナー・アップデートタブのバッジ用。ストアアプリを開くたびに [UpdateChecker.refresh] を呼ぶ */
     val updateChecker = UpdateChecker(api = api, installedVersion = installedApps::versionCode, scope = appScope)
 
-    private val authApi = SupabaseAuthApi(http, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+    private val authApi = SupabaseAuthApi(http, BuildConfig.AUTH_BASE)
     val authRepository = AuthRepository(authApi, SharedPreferencesAuthSession(app), appScope)
 
     /** マイページの管理者向けの欄(リリースの承認・却下、管理者専用アプリ)。Web の管理APIを管理者のトークンで呼ぶ */

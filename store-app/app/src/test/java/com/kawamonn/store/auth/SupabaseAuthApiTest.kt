@@ -19,7 +19,7 @@ class SupabaseAuthApiTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        api = SupabaseAuthApi(OkHttpClient(), server.url("/").toString(), "anon-key")
+        api = SupabaseAuthApi(OkHttpClient(), server.url("/api/v1/auth/").toString())
     }
 
     @After
@@ -42,10 +42,10 @@ class SupabaseAuthApiTest {
 
         val req = server.takeRequest()
         assertEquals("POST", req.method)
-        assertEquals("/auth/v1/token", req.url.encodedPath)
+        assertEquals("/api/v1/auth/token", req.url.encodedPath)
         assertEquals("id_token", req.url.queryParameter("grant_type"))
-        assertEquals("anon-key", req.headers["apikey"])
-        assertEquals("Bearer anon-key", req.headers["Authorization"]) // 未ログインなのでanonキーで呼ぶ
+        assertEquals(null, req.headers["apikey"])
+        assertEquals(null, req.headers["Authorization"]) // 未ログインなので Authorization は付けない
         val body = req.body!!.utf8()
         assertTrue(body.contains("\"provider\":\"google\""))
         assertTrue(body.contains("\"id_token\":\"id-token-abc\""))
@@ -103,7 +103,7 @@ class SupabaseAuthApiTest {
 
         val req = server.takeRequest()
         assertEquals("GET", req.method)
-        assertEquals("/auth/v1/user", req.url.encodedPath)
+        assertEquals("/api/v1/auth/user", req.url.encodedPath)
         assertEquals("Bearer at1", req.headers["Authorization"])
         assertEquals(1, factors.size)
         assertEquals("f1", factors[0].id)
@@ -118,7 +118,7 @@ class SupabaseAuthApiTest {
 
         val req = server.takeRequest()
         assertEquals("POST", req.method)
-        assertEquals("/auth/v1/factors/factor-1/challenge", req.url.encodedPath)
+        assertEquals("/api/v1/auth/factors/factor-1/challenge", req.url.encodedPath)
         assertEquals("Bearer at1", req.headers["Authorization"])
         assertEquals("challenge-abc", challengeId)
     }
@@ -129,7 +129,7 @@ class SupabaseAuthApiTest {
         val session = api.verifyTotp("at1", "factor-1", "challenge-abc", "123456")
 
         val req = server.takeRequest()
-        assertEquals("/auth/v1/factors/factor-1/verify", req.url.encodedPath)
+        assertEquals("/api/v1/auth/factors/factor-1/verify", req.url.encodedPath)
         val body = req.body!!.utf8()
         assertTrue(body.contains("\"challenge_id\":\"challenge-abc\""))
         assertTrue(body.contains("\"code\":\"123456\""))
@@ -156,7 +156,7 @@ class SupabaseAuthApiTest {
     fun `接続できない場合は通信エラーになる`() {
         val port = server.port
         server.close()
-        val offline = SupabaseAuthApi(OkHttpClient(), "http://localhost:$port/", "anon-key")
+        val offline = SupabaseAuthApi(OkHttpClient(), "http://localhost:$port/api/v1/auth/")
         val e = assertThrows(AuthApiException::class.java) { runBlocking { offline.signInWithPassword("a@example.com", "x") } }
         assertTrue(e.message!!.contains("通信"))
     }

@@ -12,35 +12,37 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
-/** Supabase Auth(GoTrue)の REST エンドポイントへの薄いクライアント。SDKを増やさず、既存の OkHttp を使う */
+/**
+ * ログインの API への薄いクライアント。パス・本文・応答は Supabase Auth(GoTrue)と同じ形で、
+ * 呼び先はストアの Web(`{authBase}` = https://store.kawamonn.com/api/v1/auth/)。SDKを増やさず、既存の OkHttp を使う。
+ */
 class SupabaseAuthApi(
     private val client: OkHttpClient,
-    private val supabaseUrl: String,
-    private val anonKey: String,
+    private val authBase: String,
 ) : AuthApi {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    /** [nonce] は、Credential Manager に渡したハッシュ値の「元の値」(SHA-256すると Google に渡した値になる)。リプレイ攻撃を防ぐため Supabase 側でも検証させる */
+    /** [nonce] は、Credential Manager に渡したハッシュ値の「元の値」(SHA-256すると Google に渡した値になる)。リプレイ攻撃を防ぐためサーバー側でも検証させる */
     override suspend fun signInWithGoogleIdToken(idToken: String, nonce: String): AuthSessionData =
-        post("auth/v1/token?grant_type=id_token", json.encodeToString(mapOf("provider" to "google", "id_token" to idToken, "nonce" to nonce)))
+        post("token?grant_type=id_token", json.encodeToString(mapOf("provider" to "google", "id_token" to idToken, "nonce" to nonce)))
 
     override suspend fun signInWithPassword(email: String, password: String): AuthSessionData =
-        post("auth/v1/token?grant_type=password", json.encodeToString(mapOf("email" to email, "password" to password)))
+        post("token?grant_type=password", json.encodeToString(mapOf("email" to email, "password" to password)))
 
     override suspend fun refresh(refreshToken: String): AuthSessionData =
-        post("auth/v1/token?grant_type=refresh_token", json.encodeToString(mapOf("refresh_token" to refreshToken)))
+        post("token?grant_type=refresh_token", json.encodeToString(mapOf("refresh_token" to refreshToken)))
 
     override suspend fun signOut(accessToken: String) {
         try {
-            postRaw("auth/v1/logout", "{}", accessToken)
+            postRaw("logout", "{}", accessToken)
         } catch (_: Exception) {
             // ローカルのセッションは呼び出し元でどのみち破棄するので、サーバー側の失効に失敗しても致命的ではない
         }
     }
 
     override suspend fun listFactors(accessToken: String): List<MfaFactor> {
-        val text = getRaw("auth/v1/user", accessToken)
+        val text = getRaw("user", accessToken)
         return try {
             val factors = json.parseObjectOrNull(text)?.get("factors") as? JsonArray ?: return emptyList()
             factors.map { json.decodeFromJsonElement(MfaFactor.serializer(), it) }
@@ -50,13 +52,13 @@ class SupabaseAuthApi(
     }
 
     override suspend fun challengeTotp(accessToken: String, factorId: String): String {
-        val text = postRaw("auth/v1/factors/$factorId/challenge", "{}", accessToken)
+        val text = postRaw("factors/$factorId/challenge", "{}", accessToken)
         return json.parseObjectOrNull(text).stringField("id") ?: throw AuthApiException("サーバーの応答を解釈できませんでした")
     }
 
     override suspend fun verifyTotp(accessToken: String, factorId: String, challengeId: String, code: String): AuthSessionData {
         val body = json.encodeToString(mapOf("challenge_id" to challengeId, "code" to code))
-        val text = postRaw("auth/v1/factors/$factorId/verify", body, accessToken)
+        val text = postRaw("factors/$factorId/verify", body, accessToken)
         return try {
             json.decodeFromString<AuthSessionData>(text)
         } catch (e: Exception) {
@@ -74,19 +76,17 @@ class SupabaseAuthApi(
     }
 
     private suspend fun postRaw(path: String, body: String, accessToken: String?): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("${supabaseUrl.trimEnd('/')}/$path")
-            .header("apikey", anonKey)
-            .header("Authorization", "Bearer ${accessToken ?: anonKey}")
+        val builder = Request.Builder()
+            .url("${authBase.trimEnd('/')}/$path")
             .post(body.toRequestBody(jsonType))
-            .build()
+        if (accessToken != null) builder.header("Authorization", "Bearer $accessToken")
+        val request = builder.build()
         execute(request)
     }
 
     private suspend fun getRaw(path: String, accessToken: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("${supabaseUrl.trimEnd('/')}/$path")
-            .header("apikey", anonKey)
+            .url("${authBase.trimEnd('/')}/$path")
             .header("Authorization", "Bearer $accessToken")
             .get()
             .build()
@@ -109,7 +109,7 @@ class SupabaseAuthApi(
         }
     }
 
-    /** Supabase の error_code を利用者向けの文言にする。知らないコードは英語の msg のまま出す */
+    /** error_code を利用者向けの文言にする。知らないコードはサーバーの msg のまま出す */
     private fun errorCodeMessage(body: String): String? {
         val code = json.parseObjectOrNull(body).stringField("error_code") ?: return null
         return when (code) {
