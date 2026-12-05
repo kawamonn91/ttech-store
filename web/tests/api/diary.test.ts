@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../support/env";
 import type { PersonaKey } from "../support/fixtures";
+import { authDriverName } from "../support/auth-driver";
 import { BASE_URL, credential, fixtures, localAuthDriver, resetFixtures } from "../support/http";
 import { diaryDriver, type DiaryDriver } from "../scenarios/diary";
 
@@ -13,7 +14,8 @@ const id = (p: string) => fixtures().personas[p as PersonaKey].id;
 
 // 同じシナリオを、PostgREST を直接呼ぶ形(今の日記アプリ)と、Web の API(新しい日記アプリ)の両方で流す。
 // 両方とも合格する = 新しい API の権限が、今の直接アクセスと同じ。
-describe.each(["postgrest", "api"])("日記(%s)", (driverName) => {
+// Better Auth のログインのトークンは PostgREST では使えないので、そのときは API の形だけを流す(フェーズ3 で両方の合格を確かめた)
+describe.each(authDriverName() === "supabase" ? ["postgrest", "api"] : ["api"])("日記(%s)", (driverName) => {
   let d: DiaryDriver;
 
   beforeAll(() => {

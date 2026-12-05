@@ -16,6 +16,8 @@ export interface MatrixRow {
   destructive?: boolean;       // 呼ぶとデータが変わるなら true(前に resetFixtures する)
   /** 人物ごとに作り直す(前の人物の呼び出しで、次の人物がログインできなくなる行。アカウント削除) */
   resetEach?: boolean;
+  /** 覚えておいたログインを使わず、毎回ログインし直す(呼ぶとセッションが消える行。ログアウト) */
+  freshLogin?: boolean;
   expect: Partial<Record<Role, number>>;
 }
 
@@ -97,6 +99,19 @@ export const MATRIX: MatrixRow[] = [
   row("v1/diary/profiles", "GET", "bearer", { path: (fx) => `/api/v1/diary/profiles?ids=${fx.personas.user1.id},${fx.personas.user2.id}` }),
   row("v1/diary/reports", "POST", "bearer", { path: () => "/api/v1/diary/reports", body: (fx) => ({ entry_id: fx.diary.user1PublicEntryId, reason: "spam" }), destructive: true }),
   row("v1/me/account", "GET", "bearer", { path: () => "/api/v1/me/account" }),
+
+  // ---------------------------------------------------------------- アプリ向けのログイン(GoTrue と同じ形。中身は Better Auth)
+  // token・signup は未ログインで使う口。本文が空なら、誰が呼んでも 400
+  row("v1/auth/token", "POST", "bearer", { path: () => "/api/v1/auth/token?grant_type=password", body: () => ({}) }),
+  row("v1/auth/signup", "POST", "bearer", { path: () => "/api/v1/auth/signup", body: () => ({}) }),
+  row("v1/auth/logout", "POST", "bearer", { path: () => "/api/v1/auth/logout", freshLogin: true }),
+  row("v1/auth/user", "GET", "bearer", { path: () => "/api/v1/auth/user" }),
+  row("v1/auth/factors", "POST", "bearer", { path: () => "/api/v1/auth/factors", body: () => ({ factor_type: "totp" }), destructive: true }),
+  // 2段階認証の登録の ID はユーザーの ID。TOTP の管理者の ID で呼び、本人だけが 404 以外になることを見る
+  row("v1/auth/factors/[id]/challenge", "POST", "bearer", { path: (fx) => `/api/v1/auth/factors/${fx.personas.adminTotp.id}/challenge` }),
+  row("v1/auth/factors/[id]/verify", "POST", "bearer", { path: (fx) => `/api/v1/auth/factors/${fx.personas.adminTotp.id}/verify`, body: () => ({ challenge_id: "x.y", code: "000000" }) }),
+  // 解除は TOTP の管理者の登録を消してしまうので、誰のものでもない ID で呼ぶ(aal の確かめは tests/api/flows/auth.test.ts)
+  row("v1/auth/factors/[id]", "DELETE", "bearer", { path: () => "/api/v1/auth/factors/00000000-0000-4000-8000-000000000000" }),
 
   // ---------------------------------------------------------------- 公開
   row("v1/apps", "GET", "bearer", { path: () => "/api/v1/apps" }),

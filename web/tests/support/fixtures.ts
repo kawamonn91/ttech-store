@@ -3,12 +3,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
-import { authDriver, type Credentials } from "./auth-driver";
+import { authDriver, authDriverName, type Credentials } from "./auth-driver";
 import { readLocalEnv, assertLocal, webRoot } from "./env";
 
 export const PASSWORD = "Test-password-1!";
 export const FIXTURES_FILE = path.join(webRoot, "tests", ".fixtures.json");
 export const FAKE_R2 = "http://127.0.0.1:59000";
+/** API テストの Web(global-setup.ts が起動する) */
+export const TEST_SITE = "http://127.0.0.1:3100";
 
 export type PersonaKey =
   | "user1" | "user2" | "user3" | "user4" | "user5"
@@ -44,7 +46,7 @@ export function resetDatabase(): void {
 
 /**
  * テストの途中でデータだけを空に戻す(数秒)。スキーマとカテゴリ(seed.sql)はそのまま残し、
- * 利用者(auth.users。profiles などは外部キーで一緒に消える)とアプリ・日記などの行を消す。
+ * 利用者(ba_user と、移行前の auth.users。profiles などは外部キーで一緒に消える)とアプリ・日記などの行を消す。
  * keepUserIds の利用者は残す(TOTP つきの管理者。作り直すたびに TOTP を登録すると、コードの時間枠の待ちで遅くなるため)。
  * スキーマの変更は扱わないので、テストの最初の1回は resetDatabase() を使う。
  */
@@ -57,7 +59,9 @@ export async function clearData(databaseUrl: string, keepUserIds: string[] = [])
                public.diary_reports, public.diary_entries, public.diary_friendships, public.diary_blocks,
                public.app_releases, public.apps, public.developers restart identity cascade;
     `);
+    await db.query(`delete from public.ba_user where not (id = any($1::uuid[]))`, [keepUserIds]);
     await db.query(`delete from auth.users where not (id = any($1::uuid[]))`, [keepUserIds]);
+    await db.query(`delete from public.ba_session where not ("userId" = any($1::uuid[]))`, [keepUserIds]);
   } finally {
     await db.end();
   }
@@ -88,13 +92,27 @@ async function userExists(databaseUrl: string, id: string): Promise<boolean> {
   const db = new pg.Client({ connectionString: databaseUrl });
   await db.connect();
   try {
-    return (await db.query(`select 1 from auth.users where id = $1`, [id])).rowCount === 1;
+    return (await db.query(`select 1 from public.ba_user where id = $1`, [id])).rowCount === 1;
   } finally {
     await db.end();
   }
 }
 
-/** full: マイグレーションから DB を作り直す(テストの最初の1回)。それ以外はデータだけを空にする */
+/**
+ * テストの最初の1回: マイグレーションから DB を作り直し、Web のロールを作る。
+ * Web(Next.js)を起動する前に呼ぶ(起動中に DB のコンテナを作り直すと、Web の DB の接続が切れるため)
+ */
+export async function prepareDatabase(): Promise<void> {
+  const env = readLocalEnv();
+  assertLocal(env);
+  resetDatabase();
+  await createWebRole(env.DATABASE_ADMIN_URL);
+}
+
+/**
+ * 人物とデータを作る。Better Auth のときは Web の API でユーザーを作るので、Web が起動しているときに呼ぶ。
+ * full: TOTP つきの管理者も作り直す(prepareDatabase の直後)。それ以外は、前のデータがあれば残して使い回す
+ */
 export async function setupFixtures(options: { full?: boolean } = {}): Promise<Fixtures> {
   const env = readLocalEnv();
   assertLocal(env);
@@ -105,13 +123,9 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
     // アカウント削除のテストで消えていたら、作り直す
     if (keep && !(await userExists(env.DATABASE_ADMIN_URL, keep.id))) keep = null;
   }
-  if (options.full) {
-    resetDatabase();
-    await createWebRole(env.DATABASE_ADMIN_URL);
-  }
-  else await clearData(env.DATABASE_ADMIN_URL, keep ? [keep.id] : []);
+  await clearData(env.DATABASE_ADMIN_URL, keep ? [keep.id] : []);
 
-  const driver = authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY });
+  const driver = authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY, siteUrl: TEST_SITE });
   const personas = {} as Record<PersonaKey, Persona>;
   for (const p of PERSONAS) {
     if (p.key === "adminTotp" && keep) { personas.adminTotp = keep; continue; }
@@ -206,12 +220,17 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
     // BAN: ログインしてから(今持っているトークンでの動きを確かめるため)、Web と同じ2つを行う
     const bannedSession = { bearer: await driver.bearer(P.banned), cookie: await driver.cookie(P.banned) };
     await q(`update public.profiles set banned_at = now(), ban_reason = 'fixture' where id = $1`, [P.banned.id]);
+    if (authDriverName() === "better-auth") {
+      // Web の BAN と同じく、そのユーザーのセッションを全部消す
+      await q(`delete from public.ba_session where "userId" = $1`, [P.banned.id]);
+    } else {
     const ban = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${P.banned.id}`, {
       method: "PUT",
       headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ ban_duration: "876000h" }),
     });
     if (!ban.ok) throw new Error(`BAN に失敗: ${ban.status}`);
+    }
 
     const fixtures: Fixtures = {
       personas, bannedSession, categoryId, apps,

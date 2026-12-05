@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../../support/env";
 import type { Fixtures, PersonaKey } from "../../support/fixtures";
-import { BASE_URL, credential, resetFixtures } from "../../support/http";
+import { BASE_URL, credential, resetFixtures, postgrestHeadersAs } from "../../support/http";
 
 // 日記の写真の API(/api/v1/diary/photos)。置き場はログイン中の人のフォルダに決まり、見えるのは投稿が見える人だけ。
 const env = readLocalEnv();
@@ -140,19 +140,15 @@ describe("応答の形が PostgREST と同じ", () => {
     const post = await as("user1", "POST", "entries", { body: JSON.stringify({ id, body: "形の比べ", visibility: "public", mentioned_user_ids: [fx.personas.user3.id] }), type: "application/json" });
     expect(post.status).toBe(201);
     const ours = ((await (await as("user1", "GET", "entries?scope=timeline")).json()) as { id: string }[]).find((r) => r.id === id);
-    const token = await credential("user1", "bearer");
-    const theirs = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/diary_entries?id=eq.${id}&select=*`, {
-      headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
-    });
+    const theirs = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/diary_entries?id=eq.${id}&select=*`, { headers: await postgrestHeadersAs("user1") });
     expect(ours).toEqual(((await theirs.json()) as unknown[])[0]);
   });
 
   it("GET friendships の行 = PostgREST の行", async () => {
     const ours = await (await as("user1", "GET", "friendships")).json();
-    const token = await credential("user1", "bearer");
     const me = fx.personas.user1.id;
     const theirs = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/diary_friendships?or=(requester_id.eq.${me},addressee_id.eq.${me})&order=created_at.desc&select=*`, {
-      headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+      headers: await postgrestHeadersAs("user1"),
     });
     expect(ours).toEqual(await theirs.json());
   });

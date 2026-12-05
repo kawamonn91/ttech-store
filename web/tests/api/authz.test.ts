@@ -29,7 +29,7 @@ async function call(row: MatrixRow, role: Role): Promise<number> {
   const headers: Record<string, string> = {};
   if (role !== "anon") {
     const p = PERSONA[role];
-    const value = await credential(p.key, row.via, p.aal2).catch((e: Error) => {
+    const value = await credential(p.key, row.via, p.aal2, { fresh: row.freshLogin }).catch((e: Error) => {
       throw new Error(`${role}(${p.key}) が ${row.via} でログインできません: ${e.message}`);
     });
     if (row.via === "bearer") headers.Authorization = `Bearer ${value}`;

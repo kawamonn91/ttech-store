@@ -3,7 +3,7 @@ import { openSync } from "node:fs";
 import path from "node:path";
 import { assertLocal, readLocalEnv, webRoot } from "./env";
 import { startFakeR2 } from "./fake-r2";
-import { setupFixtures } from "./fixtures";
+import { prepareDatabase, setupFixtures } from "./fixtures";
 
 export const BASE_URL = "http://127.0.0.1:3100";
 
@@ -20,12 +20,12 @@ async function waitReady(url: string, timeoutMs: number): Promise<void> {
   throw new Error(`${url} が ${timeoutMs / 1000} 秒以内に 200 を返しませんでした(tests/.server.log を確認)`);
 }
 
-/** API テストの前に: 安全確認 → 偽の R2 → DB とデータ → ビルド → Next.js の起動 */
+/** API テストの前に: 安全確認 → 偽の R2 → DB の作り直し → ビルド → Next.js の起動 → 人物とデータ(Web の API でユーザーを作るため、起動のあと) */
 export default async function setup(): Promise<() => Promise<void>> {
   const local = readLocalEnv();
   assertLocal(local);
   const r2 = await startFakeR2(59000);
-  await setupFixtures({ full: true });
+  await prepareDatabase();
 
   const childEnv = { ...process.env, ...local, NODE_ENV: "production" } as NodeJS.ProcessEnv;
   if (process.env.SKIP_BUILD !== "1") {
@@ -44,6 +44,7 @@ export default async function setup(): Promise<() => Promise<void>> {
   });
   try {
     await waitReady(`${BASE_URL}/api/v1/categories`, 60_000);
+    await setupFixtures({ full: true });
   } catch (e) {
     killTree(server);
     await r2.stop();

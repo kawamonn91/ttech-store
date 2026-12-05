@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { authDriver } from "./auth-driver";
+import { authDriver, authDriverName } from "./auth-driver";
 import { readLocalEnv } from "./env";
 import { FIXTURES_FILE, setupFixtures, type Fixtures, type PersonaKey } from "./fixtures";
 
@@ -26,17 +26,17 @@ export async function resetFixtures(): Promise<Fixtures> {
 
 export function localAuthDriver() {
   const env = readLocalEnv();
-  return authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY });
+  return authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY, siteUrl: BASE_URL });
 }
 
 /** 人物のトークンか Cookie(同じ人物・同じ方法の結果は覚えておく) */
-export async function credential(persona: PersonaKey, via: "bearer" | "cookie", aal2 = false): Promise<string> {
+export async function credential(persona: PersonaKey, via: "bearer" | "cookie", aal2 = false, opts: { fresh?: boolean } = {}): Promise<string> {
   const fx = fixtures();
   if (persona === "banned") return via === "bearer" ? fx.bannedSession.bearer : fx.bannedSession.cookie;
   const key = `${persona}:${via}:${aal2}`;
   // 2段階認証を済ませると、同じ人のパスワードだけのセッション(aal1)は認証サーバーが無効にする。
   // そのため TOTP つきの管理者の aal1 は覚えずに、毎回ログインし直す
-  const reusable = !(persona === "adminTotp" && !aal2);
+  const reusable = !opts.fresh && !(persona === "adminTotp" && !aal2);
   const hit = reusable ? sessions.get(key) : undefined;
   if (hit) return hit;
   const driver = localAuthDriver();
@@ -79,4 +79,17 @@ export async function api(path: string, opts: ApiOptions = {}): Promise<ApiResul
   let json: any = null;
   try { json = text ? JSON.parse(text) : null; } catch { json = null; }
   return { status: res.status, json, text, headers: res.headers };
+}
+
+/**
+ * PostgREST に「その人として」読むときのヘッダー(Web の API の応答の形を PostgREST と比べるテスト用)。
+ * Supabase Auth のときは本人のトークン(RLS が効く)。Better Auth のトークンは PostgREST では使えないので、
+ * service role の鍵で読む(呼ぶ側が本人の行だけに絞る条件を付けている)。
+ */
+export async function postgrestHeadersAs(persona: PersonaKey): Promise<Record<string, string>> {
+  const env = readLocalEnv();
+  if (authDriverName() === "supabase") {
+    return { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${await credential(persona, "bearer")}` };
+  }
+  return { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` };
 }

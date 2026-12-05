@@ -17,14 +17,15 @@ for (const line of readFileSync(path.join(webRoot, ".env.prod.local"), "utf8").s
   const k = line.slice(0, i).trim();
   if (WANT.includes(k)) env[k] = line.slice(i + 1).trim().replace(/^"|"$/g, "");
 }
-if (env.SMOKE_AUTH_DRIVER) process.env.AUTH_DRIVER = env.SMOKE_AUTH_DRIVER;
+// ログインの方法も、その場の環境変数を優先する。どちらも無ければ、本番を Better Auth に切り替える(4-13)までの Supabase
+process.env.AUTH_DRIVER = process.env.SMOKE_AUTH_DRIVER || env.SMOKE_AUTH_DRIVER || "supabase";
 // 日記の呼び方は、その場の環境変数 SMOKE_DIARY_DRIVER を .env.prod.local より優先する(古い版と新しい版のアプリの両方を確かめるため)
 const diaryDriverName = process.env.SMOKE_DIARY_DRIVER || env.SMOKE_DIARY_DRIVER;
 if (diaryDriverName) process.env.DIARY_DRIVER = diaryDriverName;
 
 const SITE = "https://store.kawamonn.com";
 const supa = env.NEXT_PUBLIC_SUPABASE_URL;
-const driver = authDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY });
+const driver = authDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, siteUrl: SITE });
 const user = { email: env.SMOKE_USER_EMAIL, password: env.SMOKE_USER_PASSWORD };
 const admin = { email: env.SMOKE_ADMIN_EMAIL, password: env.SMOKE_ADMIN_PASSWORD, totpSecret: env.SMOKE_ADMIN_TOTP_SECRET };
 

@@ -89,4 +89,13 @@ export const EXPECTED: Record<string, Record<Role, number>> = {
   "GET v1/diary/profiles bearer": { anon: 401, user: 200, banned: 401, dev: 200, otherDev: 200, admin: 200, adminAal1: 200, adminAal2: 200 },
   "POST v1/diary/reports bearer": { anon: 401, user: 400, banned: 401, dev: 204, otherDev: 204, admin: 204, adminAal1: 204, adminAal2: 204 },
   "GET v1/me/account bearer": { anon: 401, user: 200, banned: 401, dev: 200, otherDev: 200, admin: 200, adminAal1: 200, adminAal2: 200 },
+  // アプリ向けのログイン(フェーズ4)。token・signup は本文が空なら誰でも 400。登録の ID はユーザーの ID(TOTP の管理者のものを呼ぶ)
+  "POST v1/auth/token bearer": { anon: 400, user: 400, banned: 400, dev: 400, otherDev: 400, admin: 400, adminAal1: 400, adminAal2: 400 },
+  "POST v1/auth/signup bearer": { anon: 400, user: 400, banned: 400, dev: 400, otherDev: 400, admin: 400, adminAal1: 400, adminAal2: 400 },
+  "POST v1/auth/logout bearer": { anon: 401, user: 204, banned: 401, dev: 204, otherDev: 204, admin: 204, adminAal1: 204, adminAal2: 204 },
+  "GET v1/auth/user bearer": { anon: 401, user: 200, banned: 401, dev: 200, otherDev: 200, admin: 200, adminAal1: 200, adminAal2: 200 },
+  "POST v1/auth/factors bearer": { anon: 401, user: 200, banned: 401, dev: 200, otherDev: 200, admin: 200, adminAal1: 422, adminAal2: 422 },
+  "POST v1/auth/factors/[id]/challenge bearer": { anon: 401, user: 404, banned: 401, dev: 404, otherDev: 404, admin: 404, adminAal1: 200, adminAal2: 200 },
+  "POST v1/auth/factors/[id]/verify bearer": { anon: 401, user: 404, banned: 401, dev: 404, otherDev: 404, admin: 404, adminAal1: 422, adminAal2: 422 },
+  "DELETE v1/auth/factors/[id] bearer": { anon: 401, user: 404, banned: 401, dev: 404, otherDev: 404, admin: 404, adminAal1: 404, adminAal2: 404 },
 };

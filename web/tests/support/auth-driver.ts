@@ -4,7 +4,7 @@ import { freshTotp } from "./totp";
 
 /**
  * ログインの方法を差し替えるための口。API テストとスモークテストは、ログインをこのインターフェース越しにだけ使う。
- * フェーズ4で Better Auth 版を足し、環境変数 AUTH_DRIVER で切り替える。
+ * 環境変数 AUTH_DRIVER で切り替える: better-auth(既定。ストアの /api/v1/auth と /api/auth)・supabase(移行前の Supabase Auth)。
  */
 export interface Credentials { email: string; password: string; totpSecret?: string }
 
@@ -20,17 +20,27 @@ export interface AuthDriver {
 }
 
 export interface SupabaseAuthOptions { url: string; anonKey: string; serviceRoleKey?: string }
+export interface AuthDriverOptions extends SupabaseAuthOptions {
+  /** ストアの Web の URL(Better Auth のとき) */
+  siteUrl: string;
+}
 
-export function authDriver(opts: SupabaseAuthOptions): AuthDriver {
-  const name = process.env.AUTH_DRIVER ?? "supabase";
-  if (name === "supabase") return supabaseAuthDriver(opts);
-  throw new Error(`未対応の AUTH_DRIVER: ${name}`);
+export function authDriverName(): "better-auth" | "supabase" {
+  const name = process.env.AUTH_DRIVER || "better-auth";
+  if (name !== "better-auth" && name !== "supabase") throw new Error(`未対応の AUTH_DRIVER: ${name}`);
+  return name;
+}
+
+export function authDriver(opts: AuthDriverOptions): AuthDriver {
+  return authDriverName() === "supabase" ? supabaseAuthDriver(opts) : betterAuthDriver(opts.siteUrl);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
-async function call(url: string, init: RequestInit & { apikey: string; token?: string; json?: unknown }): Promise<any> {
-  const headers: Record<string, string> = { apikey: init.apikey, "Content-Type": "application/json" };
+async function call(url: string, init: RequestInit & { apikey?: string; token?: string; cookie?: string; json?: unknown }): Promise<any> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (init.apikey) headers.apikey = init.apikey;
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
+  if (init.cookie) headers.Cookie = init.cookie;
   const res = await fetch(url, { method: init.method ?? "POST", headers, body: init.json === undefined ? undefined : JSON.stringify(init.json) });
   const text = await res.text();
   const body = text ? JSON.parse(text) : null;
@@ -102,6 +112,80 @@ export function supabaseAuthDriver({ url, anonKey, serviceRoleKey }: SupabaseAut
         if (e2) throw e2;
       }
       return [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    },
+  };
+}
+
+/**
+ * Better Auth(ストアの Web)でログインする。アプリと同じ /api/v1/auth/*(GoTrue と同じ形)と、
+ * ブラウザと同じ /api/auth/*(Better Auth の Cookie)を使う。ローカルは AUTH_AUTOCONFIRM=true なので、作ったユーザーはすぐログインできる。
+ */
+export function betterAuthDriver(siteUrl: string): AuthDriver {
+  const base = siteUrl.replace(/\/+$/, "");
+  const compat = `${base}/api/v1/auth`;
+
+  async function passwordToken(c: Credentials): Promise<string> {
+    const r = await call(`${compat}/token?grant_type=password`, { json: { email: c.email, password: c.password } });
+    return r.access_token as string;
+  }
+
+  /** challenge → verify(Bearer か Cookie のどちらか)。2段階認証の登録の ID はユーザーの ID */
+  async function verifyTotp(auth: { token?: string; cookie?: string }, factorId: string, secret: string): Promise<void> {
+    const challenge = await call(`${compat}/factors/${factorId}/challenge`, { ...auth, json: {} });
+    await call(`${compat}/factors/${factorId}/verify`, { ...auth, json: { challenge_id: challenge.id, code: await freshTotp(secret) } });
+  }
+
+  async function verifiedFactorId(auth: { token?: string; cookie?: string }): Promise<string> {
+    const user = await call(`${compat}/user`, { method: "GET", ...auth });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
+    const factor = (user.factors ?? []).find((f: any) => f.factor_type === "totp" && f.status === "verified");
+    if (!factor) throw new Error("TOTP が登録されていません");
+    return factor.id as string;
+  }
+
+  async function sessionCookie(c: Credentials): Promise<string> {
+    const res = await fetch(`${base}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: base },
+      body: JSON.stringify({ email: c.email, password: c.password }),
+    });
+    if (!res.ok) throw new Error(`POST /api/auth/sign-in/email → ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const cookies = res.headers.getSetCookie().map((v) => v.split(";")[0]).filter((v) => !v.endsWith("="));
+    if (!cookies.length) throw new Error("ログインの Cookie が返りませんでした");
+    return cookies.join("; ");
+  }
+
+  return {
+    async createUser(c) {
+      // 表示名(name)を渡すため、Better Auth の新規登録(ブラウザと同じ口)を使う。アプリの signup は tests/api/flows/auth.test.ts で確かめる
+      const res = await fetch(`${base}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: base },
+        body: JSON.stringify({ email: c.email, password: c.password, name: c.displayName }),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`POST /api/auth/sign-up/email → ${res.status}: ${text.slice(0, 300)}`);
+      return JSON.parse(text).user.id as string;
+    },
+
+    async enrollTotp(c) {
+      const cookie = await sessionCookie(c);
+      const factor = await call(`${compat}/factors`, { cookie, json: { factor_type: "totp", friendly_name: "test" } });
+      const secret = factor.totp.secret as string;
+      await verifyTotp({ cookie }, factor.id, secret);
+      return secret;
+    },
+
+    async bearer(c, opts) {
+      const token = await passwordToken(c);
+      if (opts?.aal2) await verifyTotp({ token }, await verifiedFactorId({ token }), c.totpSecret!);
+      return token;
+    },
+
+    async cookie(c, opts) {
+      const cookie = await sessionCookie(c);
+      if (opts?.aal2) await verifyTotp({ cookie }, await verifiedFactorId({ cookie }), c.totpSecret!);
+      return cookie;
     },
   };
 }
