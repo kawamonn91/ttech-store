@@ -5,7 +5,7 @@
 --   * 掲載内容の長さの上限、review_mode が公開されないこと
 -- 実行: supabase test db
 begin;
-select plan(13);
+select plan(18);
 
 -- ---------------------------------------------------------------- フィクスチャ
 insert into auth.users (id, aud, role, email) values
@@ -84,6 +84,54 @@ select is(
   (select status::text from public.diary_friendships where id = 'dd300000-0000-0000-0000-000000000001'),
   'pending',
   '友達申請を送った本人(requester_id)は自分で承認(accepted)に書き換えられない'
+);
+
+-- ---------------------------------------------------------------- 5. 2026-12-05 セキュリティ監査の回帰テスト
+-- 5a. INSERT による自己承認(status='accepted')を拒否
+delete from public.diary_friendships where id = 'dd300000-0000-0000-0000-000000000001';
+select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok(
+  $$ insert into public.diary_friendships (requester_id, addressee_id, status) values ('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'accepted') $$,
+  '42501', null, '友達申請の INSERT で status=accepted を直接指定して自己承認できない'
+);
+
+-- 5b. diary_reports への直接 INSERT を拒否
+select throws_ok(
+  $$ insert into public.diary_reports (reporter_id, entry_id, reported_user_id, reason, entry_body) values ('d1000000-0000-0000-0000-00000000000d', gen_random_uuid(), 'd2000000-0000-0000-0000-00000000000d', 'spam', '偽装本文') $$,
+  '42501', null, 'diary_reports へは直接 INSERT できない(diary_report_entry RPC 経由のみ)'
+);
+
+-- 5c. 管理者が非表示にしたレビューを本人が visible へ戻せない
+reset role;
+insert into public.reviews (id, app_id, user_id, rating, body, status) values
+  ('dd400000-0000-0000-0000-000000000001', 'dd100000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-00000000000d', 5, '元レビュー', 'hidden');
+select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok(
+  $$ update public.reviews set status = 'visible' where id = 'dd400000-0000-0000-0000-000000000001' $$,
+  '42501', null, '一般ユーザーは reviews.status 列を更新して非表示レビューを再公開できない'
+);
+
+-- 5d. diary_are_friends は当事者以外の関係を問い合わせても false を返す
+reset role;
+insert into auth.users (id, aud, role, email) values
+  ('d3000000-0000-0000-0000-00000000000d', 'authenticated', 'authenticated', 'dev-eve@example.com');
+insert into public.diary_friendships (requester_id, addressee_id, status) values
+  ('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'accepted');
+select set_config('request.jwt.claims', '{"sub":"d3000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+set local role authenticated;
+select is(
+  public.diary_are_friends('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d'),
+  false,
+  '第三者は diary_are_friends で他人同士のフレンド関係を探索できない'
+);
+
+-- 5e. diary_find_by_friend_code はコード完全一致のみ返す
+select is(
+  (select count(*) from public.diary_find_by_friend_code('NOT-EXIST-CODE')),
+  0::bigint,
+  '存在しないフレンドコードでは 0 件を返す'
 );
 
 select * from finish();

@@ -2,7 +2,7 @@
 # そのアプリの署名済みのリリース版を作って GitHub Releases に置く。
 # 手で動かした（workflow_dispatch）ときは、署名済みのビルドと署名の確かめまでにして、リリースは作らない（CD の動作確認用）。
 # T-tech Store への公開は、ここで作った APK を手元から web/scripts/publish-app.mjs で行う（本番の鍵を GitHub に置かないため）。
-# Web（store.kawamonn.com）は対象外（raspi1 へは web/scripts/deploy-web.ps1 で手元から出す）。
+# Web（store.kawamonn.com）は対象外（main マージ後に本番サーバーへ反映する）。
 name: release-app
 
 on:

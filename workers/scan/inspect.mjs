@@ -51,10 +51,86 @@ export function findBuildTool(name) {
   throw new Error(`build-tools に ${file} が見つかりません`);
 }
 
+const MAX_DOWNLOAD_BYTES = 210 * 1024 * 1024; // 200MB 上限＋若干の余裕
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+const CALLBACK_TIMEOUT_MS = 30_000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPrivateOrLocalHost(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "::1" ||
+    h === "0.0.0.0" ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal") ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    /^169\.254\./.test(h)
+  );
+}
+
+/**
+ * DOWNLOAD_URL と CALLBACK_URL を検証して SSRF や HMAC 署名付きペイロードの任意先送信を防ぐ。
+ */
+export function validateScanUrls(downloadUrl, callbackUrl, releaseId, opts = {}) {
+  if (!UUID_RE.test(releaseId)) throw new Error("RELEASE_ID の形式が不正です");
+  let dl;
+  let cb;
+  try {
+    dl = new URL(downloadUrl);
+  } catch {
+    throw new Error("DOWNLOAD_URL が不正な URL です");
+  }
+  try {
+    cb = new URL(callbackUrl);
+  } catch {
+    throw new Error("CALLBACK_URL が不正な URL です");
+  }
+  const allowLocal = opts.allowLocal ?? process.env.SCAN_ALLOW_LOCAL === "1";
+  const allowedCbOrigins = (opts.allowedCallbackOrigins ?? process.env.SCAN_ALLOWED_CALLBACK_ORIGINS ?? "https://store.kawamonn.com")
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  if (dl.protocol !== "https:" && !(allowLocal && dl.protocol === "http:")) {
+    throw new Error("DOWNLOAD_URL は https のみ許可されています");
+  }
+  if (!allowLocal && isPrivateOrLocalHost(dl.hostname)) {
+    throw new Error("DOWNLOAD_URL にローカルまたはプライベートアドレスは指定できません");
+  }
+  if (cb.protocol !== "https:" && !(allowLocal && cb.protocol === "http:")) {
+    throw new Error("CALLBACK_URL は https のみ許可されています");
+  }
+  if (!allowLocal && !allowedCbOrigins.includes(cb.origin)) {
+    throw new Error(`CALLBACK_URL のオリジンが許可リストに含まれていません (${cb.origin})`);
+  }
+  const expectedPath = `/api/internal/releases/${releaseId}/scan`;
+  if (cb.pathname !== expectedPath) {
+    throw new Error(`CALLBACK_URL のパスが不正です (${cb.pathname})`);
+  }
+  return { downloadUrl: dl.toString(), callbackUrl: cb.toString() };
+}
+
 async function download(url, dest) {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS), redirect: "error" });
   if (!res.ok || !res.body) throw new Error(`APK のダウンロードに失敗しました (${res.status})`);
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
+  const contentLen = Number(res.headers.get("content-length") || "0");
+  if (contentLen > MAX_DOWNLOAD_BYTES) {
+    throw new Error(`APK のサイズが上限を超えています (${contentLen} bytes)`);
+  }
+  let received = 0;
+  const out = createWriteStream(dest);
+  const src = Readable.fromWeb(res.body);
+  src.on("data", (chunk) => {
+    received += chunk.length;
+    if (received > MAX_DOWNLOAD_BYTES) {
+      src.destroy(new Error(`APK のダウンロードサイズが上限を超えました (${MAX_DOWNLOAD_BYTES} bytes)`));
+    }
+  });
+  await pipeline(src, out);
 }
 
 async function sha256(file) {
@@ -184,14 +260,14 @@ export async function inspect(file) {
 
 async function main() {
   const releaseId = need("RELEASE_ID");
-  const callback = need("CALLBACK_URL");
+  const { downloadUrl, callbackUrl: callback } = validateScanUrls(need("DOWNLOAD_URL"), need("CALLBACK_URL"), releaseId);
   const secret = need("SCAN_WEBHOOK_SECRET");
 
   const dir = await mkdtemp(join(tmpdir(), "apk-scan-"));
   let result;
   try {
     const file = join(dir, "app.apk");
-    await download(need("DOWNLOAD_URL"), file);
+    await download(downloadUrl, file);
     result = await inspect(file);
   } catch (e) {
     result = { error: e instanceof Error ? e.message : String(e) };
@@ -205,6 +281,8 @@ async function main() {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-signature": signature },
     body,
+    signal: AbortSignal.timeout(CALLBACK_TIMEOUT_MS),
+    redirect: "error",
   });
   console.log(`release ${releaseId}: ${res.status} ${await res.text()}`);
   if (!res.ok) process.exit(1);

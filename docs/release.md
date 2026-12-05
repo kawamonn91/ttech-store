@@ -2,7 +2,7 @@
 
 `.github/workflows/release-app.yml`（ジョブ `release`）が、署名済みのリリース版を作って GitHub Releases に置く。
 T-tech Store への公開は、ここで作った APK を手元から `web/scripts/publish-app.mjs` で行う（本番の Supabase と R2 の鍵を GitHub に置かないため）。
-Web（store.kawamonn.com）は対象外で、今までどおり `web/scripts/deploy-web.ps1` で raspi1 に出す。
+Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番サーバーへ自動反映される（手元の `web/scripts/deploy-web.ps1` も利用可）。
 
 ## 動き
 
@@ -44,12 +44,12 @@ Web（store.kawamonn.com）は対象外で、今までどおり `web/scripts/dep
    gh run watch "$(gh run list --workflow release-app.yml --limit 1 --json databaseId -q '.[0].databaseId')"
    ```
 
-4. Releases の APK を手元に取り、`publish-app.mjs` で出す（本番の鍵は raspi1 から環境変数にだけ読む。`~/.claude/notes/infra.md` の「T-tech Store のスクリプトを本番に向けて動かす」）
+4. Releases の APK を手元に取り、本番用の Supabase / R2 の環境変数（`NEXT_PUBLIC_SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY`・`R2_*`）を読み込んだうえで `publish-app.mjs` で出す
 
    ```bash
    gh release download weight-log/v2.0.2 -R kawamonn91/ttech-store -p '*.apk' -D "$SP"
    cd web
-   while IFS='=' read -r k v; do [ -n "$k" ] && export "$k=$v"; done < <(ssh -o BatchMode=yes raspi1 'grep -E "^(NEXT_PUBLIC_SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY|R2_[A-Z_]+)=" /home/pi/.config/ttech-store/env')
+   # 本番の環境変数を現在のシェルへ読み込んでから実行する
    node scripts/publish-app.mjs --apk "$SP/weight-log-2.0.2.apk" --notes "…" --publish
    ```
 

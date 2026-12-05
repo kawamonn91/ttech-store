@@ -33,8 +33,9 @@ beforeEach(() => {
   fake = fakeSupabase({
     results: {
       "app_releases.select": {
-        data: { id: REL_ID, app_id: APP_ID, apk_key: `apk/${APP_ID}/${REL_ID}.apk`, status: "uploaded" },
+        data: { id: REL_ID, app_id: APP_ID, apk_key: `upload/${APP_ID}/${REL_ID}.apk`, status: "uploaded" },
       },
+      "app_releases.update": { data: { id: REL_ID }, error: null },
     },
   });
   r2.headObject.mockReset().mockResolvedValue({ size: 1024 });
