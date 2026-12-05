@@ -260,7 +260,7 @@ describe("POST /api/developer/releases/:id/uploaded(アップロード完了→�
   const release = (over: Record<string, unknown> = {}, appOver: Record<string, unknown> = {}) => ({
     id: REL_ID, app_id: APP_ID, apk_key: upKey, status: "uploaded", app: { id: APP_ID, developer_id: USER.id, status: "draft", ...appOver }, ...over,
   });
-  const setup = (rel: unknown = release()) => fakeSupabase({ results: { "app_releases.select": { data: rel }, "app_releases.update": { error: null } } });
+  const setup = (rel: unknown = release()) => fakeSupabase({ results: { "app_releases.select": { data: rel }, "app_releases.update": { data: { id: REL_ID }, error: null } } });
   const call = () => postUploaded(json({}), ctx(REL_ID));
 
   beforeEach(() => {
