@@ -469,6 +469,6 @@ npm run test:smoke
 | 1-7 | 2026-12-06 | 移したテスト: 消したテストは無し。単体テストは書き換えのたびにファイルごとに偽物の DB(`src/lib/testing/fake-db.ts`。`installFakeDb`・`fakeLegacy`)へ移した。`dto.test.ts` の「埋め込みが配列でも先頭を使う」は、Kysely の `jsonObjectFrom` が常にオブジェクトを返すため、オブジェクトの形のテストに変えた。サーバー側で DB を読む画面は `tests/api/pages.test.ts`(新規)で確かめる。`fake-supabase.ts` は Auth・Storage のテストで使うので残す |
 | 1-8 | 2026-12-06 | 96baa59。`scripts/lib/db.mjs`・`scripts/lib/store-db.mjs`。`supabase-admin.mjs` は Storage だけ。`tests/api/scripts-db.test.ts` 7件合格 |
 | 1-9 | 2026-12-06 | typecheck・単体 369件・test:db 67件・build 合格。test:api(147件)3回連続合格。スナップショットの差分なし。権限の表の差分は account/profile の1行だけ。※ `next build` は、AI のエージェントから動かすと Next.js の更新の案内(SecurityFatalError)で1回目が止まることがある(`next/dist/lib/upgrade/nudge.js`。5分以内のやり直しは通る)。API テストの準備は1回だけやり直すようにした |
-| 1-10 | | |
-| 1-11 | | |
-| 1-12 | | |
+| 1-10 | 2026-12-06 | バックアップ `20261205T162841Z-phase1-step10.dump`。`expose-db-port.sh` で ok。直後のスモークテストは、DB の作り直しの直後の Auth の 500(1回だけ)と、家の回線からの TCP の時間切れで落ちた → スモークテストに接続失敗だけのやり直しを足して 13件合格。`ttech_web` を作成し、サーバーの env と `.env.prod.local` に DATABASE_URL。トンネル越しに `{ current_user: 'ttech_web', roles: 3 }` |
+| 1-11 | 2026-12-06 | CI 全部緑(PR #23 は下書きのまま CI だけ回し、自動マージさせなかった)。main に早送りでマージ(`254acb4`)。バックアップ `20261205T163936Z-phase1-step11.dump`。デプロイ後のスモークテスト 13件合格。DB 側で `ttech_web` の接続 10本、Web のエラーログなし |
+| 1-12 | 2026-12-06 | 記録 |
