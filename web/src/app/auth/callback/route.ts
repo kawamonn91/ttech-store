@@ -1,6 +1,5 @@
 import type { NextRequest } from "next/server";
 import { safeNextPath } from "@/lib/redirect";
-import { sessionClient } from "@/lib/supabase";
 
 /**
  * このサイトの中のパスへ転送する。転送先は相対パスで返す(ブラウザは今いるサイトを基準に解釈する)。
@@ -12,18 +11,11 @@ function redirectTo(path: string): Response {
 }
 
 /**
- * Google OAuth・メール確認リンクの戻り先。Supabase から渡される code をセッションに交換し、
- * 元々行きたかった場所(next。このサイトの中のパスだけ)へ進める。
+ * 古い戻り先(Supabase の頃の Google のログイン・メール確認のリンク)。
+ * ログインは Better Auth(/api/auth/callback/google・/api/auth/verify-email)が受けるので、ここは next へ転送するだけ。
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
-  const code = searchParams.get("code");
-  const next = safeNextPath(searchParams.get("next"), "/account");
-
-  if (code) {
-    const supabase = await sessionClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return redirectTo(next);
-  }
-  return redirectTo("/login?error=auth");
+  if (searchParams.get("error")) return redirectTo("/login?error=auth");
+  return redirectTo(safeNextPath(searchParams.get("next"), "/account"));
 }

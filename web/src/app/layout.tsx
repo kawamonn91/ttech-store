@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { env } from "@/lib/env";
-import { sessionClient } from "@/lib/supabase";
+import { currentUserFromCookies } from "@/lib/current-user";
 import { BrandMenu } from "@/components/BrandMenu";
 
 export const metadata: Metadata = {
@@ -12,10 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const supabase = await sessionClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await currentUserFromCookies().catch(() => null);
 
   return (
     <html lang="ja" className="h-full antialiased">

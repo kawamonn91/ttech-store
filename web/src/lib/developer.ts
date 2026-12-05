@@ -3,7 +3,8 @@ import { z } from "zod";
 import { PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
 import { asService, isUuid, type Db } from "./db";
 import { jsonError } from "./http";
-import { sessionClient } from "./supabase";
+import { authUserInfo } from "./auth-users";
+import { currentUserFromCookies } from "./current-user";
 import type { Apps } from "./db/schema";
 import { hasControlChars } from "./text";
 
@@ -141,11 +142,11 @@ export interface DeveloperRow {
 
 /** ログイン中のユーザー(Cookieのセッション)。ログインしていなければ null */
 export async function getSessionUser(): Promise<SessionUser | null> {
-  const supabase = await sessionClient();
-  const { data } = await supabase.auth.getUser();
-  const user = data.user;
+  const user = await currentUserFromCookies();
   if (!user) return null;
-  return { id: user.id, email: user.email, emailConfirmed: !!user.email_confirmed_at };
+  const info = await authUserInfo(user.id);
+  // 移行前の Supabase のログインのまま(LEGACY_SUPABASE_AUTH)で、Better Auth の行が無い人は、確認済みとして扱う(移行のときに確認済みを写している)
+  return { id: user.id, email: user.email ?? undefined, emailConfirmed: info ? info.emailVerified : true };
 }
 
 /** BANされていないか(BANされたユーザーは、開発者としての操作もできない) */
