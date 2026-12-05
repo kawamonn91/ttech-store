@@ -521,18 +521,18 @@ $env:SMOKE_AUTH_DRIVER = "better-auth"; npm run test:smoke; Remove-Item Env:\SMO
 
 | ステップ | 日付 | 結果・メモ |
 |---|---|---|
-| 4-0 | | マージ前の main: appstore=`` / diary-app=`` |
-| 4-1 | | Better Auth の版: |
-| 4-2 | | |
-| 4-3 | | |
-| 4-4 | | |
-| 4-5 | | |
-| 4-6 | | |
-| 4-7 | | |
-| 4-8 | | |
-| 4-9 | | |
-| 4-10 | | |
-| 4-11 | | |
+| 4-0 | 2026-12-06 | マージ前の main: appstore=`aab1938` / diary-app=`eb987f5`(日記アプリはフェーズ3 のブランチ `44d1833` から切った) |
+| 4-1 | 2026-12-06 | Better Auth の版: 1.7.29。確かめた名前と nonce の扱いは [better-auth-notes.md](better-auth-notes.md)。**手順書との違い**: `@better-auth/cli` は入れない(本体と版の組が合わない)。`web/.npmrc` に `legacy-peer-deps=true`。ついでに `npm audit fix`(範囲内の更新だけ) |
+| 4-2 | 2026-12-06 | マイグレーション A(`ba_*`・`mfa_totp`・ロール `ttech_auth`)。anon・authenticated からは見えない(pgTAP 04) |
+| 4-3 | 2026-12-06 | `src/lib/auth.ts`・`/api/auth/[...all]`。BAN 中はセッションを作らせない(フック)。**足したもの**: (1) 回数制限は本番で効かせ、手元のテストだけ `AUTH_RATE_LIMIT=off` で切る(既定のままだとテストの準備の登録が 429 になった)。(2) `AUTH_AUTOCONFIRM` のときは確認済みでユーザーを作る(Supabase の頃と同じ動き。無いと開発者の登録が 403 になった) |
+| 4-4 | 2026-12-06 | マイグレーション B と down。pgTAP の準備データを `ba_user` に入れる形にした。`npm run test:migration` 合格(6件)。CLI の `db reset --version` が使えたので、ファイルは動かしていない。**手順書との違い**: パスワードのログインは Web を起動せず、テストのプロセスの中で Better Auth の `signInEmail` を呼んで確かめた(設定は Web と同じ `src/lib/auth.ts`) |
+| 4-5 | 2026-12-06 | `src/lib/mfa.ts`(AES-256-GCM・前後1枠・使った時間枠より前のコードを拒む)。単体テスト8件 |
+| 4-6 | 2026-12-06 | `current-user.ts` を Better Auth に。管理者の判定は `adminStatus` にまとめた(DB の `is_admin()` と同じ決まり)。マイページのログイン方法・メール確認・TOTP は `auth-users.ts` で Better Auth の表から読む |
+| 4-7 | 2026-12-06 | `/api/v1/auth/*`。**手順書との違い・足したもの**: (1) 失敗の回数の制限(パスワード 15分に10回・TOTP 5分に5回。`auth.api` を直接呼ぶと Better Auth の制限が効かないため)。(2) `GET user` に `aal` を足した(Web の管理者のログイン画面が使う。GoTrue に無い項目なので、アプリは読み飛ばす)。(3) エラーの `msg` は日本語。(4) 確認前の TOTP は aal1 でも解除できる。(5) 解除・challenge・verify は、自分の ID 以外は 404 |
+| 4-8 | 2026-12-06 | 画面ごとにコミット。`src/proxy.ts` と `supabase-browser.ts` は消した(Next.js 16 は proxy が無くても動く)。`/auth/callback` は next への転送だけ |
+| 4-9 | 2026-12-06 | BAN はセッションを全部消す。退会は `ba_user` を消す。管理画面のユーザーの情報は `ba_*` から。`.auth.` が残っているのは `current-user.ts` の古いトークンの戻り道と、`supabase.ts` の `sessionClient`(その戻り道が使う)だけ |
+| 4-10 | 2026-12-06 | `betterAuthDriver` を既定に。`tests/api/flows/auth.test.ts`(18件)。API テスト 235件合格。**手順書との違い**: (1) 準備の順番は「DB の作り直し → Web の起動 → 人物とデータ」(起動中に DB を作り直すと Web の接続が切れるため、作り直しだけ先)。(2) ユーザーは `/api/auth/sign-up/email` で作る(表示名を渡すため。アプリの signup は auth.test.ts で確かめる)。(3) 日記の PostgREST の形のシナリオは `AUTH_DRIVER=supabase` のときだけ(Better Auth のトークンは PostgREST で使えない)。応答の形を PostgREST と比べるテストは service role の鍵で同じ条件を付けて読む。(4) 権限の表のログアウトの行は毎回ログインし直す(`freshLogin`)。(5) スモークテストは、本番を切り替えるまで既定を supabase のままにした |
+| 4-11 | 2026-12-06 | ストアアプリ 0.7.0(`ed6d73f`)・管理アプリ 1.1.0(`50a331f`)・日記アプリ 1.2.0(diary-app `727ebd7`)。3つとも testDebugUnitTest・assembleRelease 合格。APK の接続先に `supabase.co` は無く、`https://store.kawamonn.com/api/v1/auth/` がある。**手順書との違い**: 日記アプリは今の版が既に versionCode 6 なので 7 にした。日記アプリの共通の通信の仕組みは、トークンがあり、まだ Authorization が無い要求にだけトークンを付ける形にした(ログインの API も同じホストのため) |
 | 4-12 | | |
 | 4-13 | | A / B / C / D / E / F |
 | 4-14 | | |
