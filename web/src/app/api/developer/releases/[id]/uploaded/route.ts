@@ -1,4 +1,5 @@
-import { first, isUuid } from "@/lib/db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asService, isUuid } from "@/lib/db";
 import { appSuspendedResponse, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError } from "@/lib/http";
 import { finalizeUploadedRelease } from "@/lib/release-upload";
@@ -10,24 +11,30 @@ import { finalizeUploadedRelease } from "@/lib/release-upload";
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireDeveloper();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
   const { id } = await params;
   if (!isUuid(id)) return jsonError("リリースが見つかりません", 404);
 
   try {
-    const { data } = await svc
-      .from("app_releases")
-      .select("id, app_id, apk_key, status, app:apps(id, developer_id, status)")
-      .eq("id", id)
-      .maybeSingle();
-    type AppRef = { developer_id: string; status: string };
-    const release = data as { id: string; app_id: string; apk_key: string; status: string; app: AppRef | AppRef[] | null } | null;
-    const app = first(release?.app);
+    const release = await asService((trx) =>
+      trx
+        .selectFrom("app_releases")
+        .select((eb) => [
+          "app_releases.id",
+          "app_releases.app_id",
+          "app_releases.apk_key",
+          "app_releases.status",
+          jsonObjectFrom(eb.selectFrom("apps").select(["apps.id", "apps.developer_id", "apps.status"]).whereRef("apps.id", "=", "app_releases.app_id")).as("app"),
+        ])
+        .where("app_releases.id", "=", id)
+        .executeTakeFirst(),
+    );
+    const app = release?.app ?? null;
     // 他人のリリースは、存在しないものと同じに見せる
     if (!release || !app || app.developer_id !== user.id) return jsonError("リリースが見つかりません", 404);
     if (app.status === "suspended") return appSuspendedResponse();
 
-    return await finalizeUploadedRelease(svc, release);
+    return await finalizeUploadedRelease(release);
   } catch (e) {
     return internalError(e);
   }

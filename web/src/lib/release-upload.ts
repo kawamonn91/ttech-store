@@ -1,5 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEVELOPER_LIMITS } from "./app-rules";
+import { asService, withJsonb } from "./db";
 import { jsonError, jsonOk } from "./http";
 import { apkKey, copyObject, deleteObject, headObject, uploadKey } from "./r2";
 import { dispatchScan } from "./scan-dispatch";
@@ -27,7 +27,6 @@ const DEFAULT_DEPS: FinalizeReleaseDeps = {
  * - DB 更新は `WHERE id = $1 AND status = 'uploaded' AND apk_key = $fromKey` で原子的に奪い合いを解決する。
  */
 export async function finalizeUploadedRelease(
-  svc: SupabaseClient,
   release: { id: string; app_id: string; apk_key: string; status: string },
   deps: FinalizeReleaseDeps = DEFAULT_DEPS,
 ): Promise<Response> {
@@ -46,12 +45,7 @@ export async function finalizeUploadedRelease(
   if (uploadHead.size > maxBytes) {
     await deps.deleteObject(fromKey).catch(() => {});
     const reason = `APKが大きすぎます(上限 ${maxBytes / 1024 / 1024}MB)`;
-    await svc
-      .from("app_releases")
-      .update({ status: "rejected", scan_result: { error: reason } })
-      .eq("id", release.id)
-      .eq("status", "uploaded")
-      .eq("apk_key", fromKey);
+    await rejectUpload(release.id, fromKey, reason);
     return jsonError(reason, 413);
   }
 
@@ -68,25 +62,21 @@ export async function finalizeUploadedRelease(
     await deps.deleteObject(toKey).catch(() => {});
     await deps.deleteObject(fromKey).catch(() => {});
     const reason = `APKが大きすぎます(上限 ${maxBytes / 1024 / 1024}MB)`;
-    await svc
-      .from("app_releases")
-      .update({ status: "rejected", scan_result: { error: reason } })
-      .eq("id", release.id)
-      .eq("status", "uploaded")
-      .eq("apk_key", fromKey);
+    await rejectUpload(release.id, fromKey, reason);
     return jsonError(reason, 413);
   }
 
   // 並行二重 POST の競合を防ぐため、apk_key がまだ fromKey の行だけ原子的に確定させる
-  const { data: claimed, error } = await svc
-    .from("app_releases")
-    .update({ apk_key: toKey, apk_size: finalHead.size })
-    .eq("id", release.id)
-    .eq("status", "uploaded")
-    .eq("apk_key", fromKey)
-    .select("id")
-    .maybeSingle();
-  if (error) throw error;
+  const claimed = await asService((trx) =>
+    trx
+      .updateTable("app_releases")
+      .set({ apk_key: toKey, apk_size: finalHead.size })
+      .where("id", "=", release.id)
+      .where("status", "=", "uploaded")
+      .where("apk_key", "=", fromKey)
+      .returning("id")
+      .executeTakeFirst(),
+  );
   if (!claimed) {
     return jsonError("このリリースは、すでに検査に進んでいます", 409);
   }
@@ -97,4 +87,17 @@ export async function finalizeUploadedRelease(
   const result = await deps.dispatchScan(release.id, toKey);
   if ("error" in result) return jsonError(result.error, result.status);
   return jsonOk(result);
+}
+
+/** 大きすぎる APK のリリースを却下する(まだ確定していない行だけ) */
+async function rejectUpload(releaseId: string, fromKey: string, reason: string): Promise<void> {
+  await asService((trx) =>
+    trx
+      .updateTable("app_releases")
+      .set(withJsonb({ status: "rejected" as const, scan_result: { error: reason } }))
+      .where("id", "=", releaseId)
+      .where("status", "=", "uploaded")
+      .where("apk_key", "=", fromKey)
+      .execute(),
+  );
 }

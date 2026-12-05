@@ -1,5 +1,5 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, isUniqueViolation, sql } from "./db";
+import { asService, isUniqueViolation, sql, withJsonb } from "./db";
 import { env } from "./env";
 import { sendAdminMail, sendMailTo, type MailMessage } from "./mail";
 import { developerReleaseMail, releaseAutoPublishedMail, releaseNeedsReviewMail, type ReleaseReviewInfo } from "./notify";
@@ -99,19 +99,19 @@ export async function reviewScannedRelease(releaseId: string, result: ScanResult
     // 一意制約の違反で失敗しても、同じトランザクションで却下として書き直せるよう、セーブポイントを置く
     await sql`savepoint review_update`.execute(trx);
     try {
-      await trx.updateTable("app_releases").set({ ...decision.columns, status: decision.status }).where("id", "=", releaseId).execute();
+      await trx.updateTable("app_releases").set(withJsonb({ ...decision.columns, status: decision.status })).where("id", "=", releaseId).execute();
     } catch (error) {
       // 同じ versionCode のリリースがすでにある(unique 制約)。開発者に分かる理由で却下する
       if (!isUniqueViolation(error as { code?: string; message: string })) throw error;
       await sql`rollback to savepoint review_update`.execute(trx);
       const reason = `同じバージョンコード(${result.versionCode})のリリースがすでにあります。versionCode を上げてビルドし直してください`;
       decision = { status: "rejected", reason, columns: rejectedColumns(result, reason), verdict: decision.verdict, autoApproved: false };
-      await trx.updateTable("app_releases").set({ ...decision.columns, status: "rejected" }).where("id", "=", releaseId).execute();
+      await trx.updateTable("app_releases").set(withJsonb({ ...decision.columns, status: "rejected" as const })).where("id", "=", releaseId).execute();
     }
 
     // 公開したリリースのアプリは、まだ非公開なら合わせて公開する(初めてのリリースを自動公開したとき)
     if (decision.status === "published" && app.status !== "published") {
-      await trx.updateTable("apps").set({ status: "published" }).where("id", "=", release.app_id).execute();
+      await trx.updateTable("apps").set({ status: "published" as const }).where("id", "=", release.app_id).execute();
     }
     return { kind: "ok", app, developer, decision, mode } as const;
   });

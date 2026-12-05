@@ -1,3 +1,4 @@
+import { asService } from "@/lib/db";
 import { appSuspendedResponse, categoryExists, firstIssue, loadOwnApp, nameProblem, requireDeveloper, UpdateAppBody } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
@@ -5,7 +6,7 @@ import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireDeveloper();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
   const { id } = await params;
 
   const body = await parseJsonBody(request, UpdateAppBody);
@@ -17,19 +18,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   try {
-    const app = await loadOwnApp(svc, id, user.id);
-    if (!app) return jsonError("アプリが見つかりません", 404);
-    if (app.status === "suspended") return appSuspendedResponse();
-    if (input.categoryId && !(await categoryExists(svc, input.categoryId))) return jsonError("カテゴリが見つかりません", 400);
+    return await asService(async (trx) => {
+      const app = await loadOwnApp(trx, id, user.id);
+      if (!app) return jsonError("アプリが見つかりません", 404);
+      if (app.status === "suspended") return appSuspendedResponse();
+      if (input.categoryId && !(await categoryExists(trx, input.categoryId))) return jsonError("カテゴリが見つかりません", 400);
 
-    const patch: Record<string, unknown> = {};
-    if (input.name !== undefined) patch.name = input.name;
-    if (input.shortDesc !== undefined) patch.short_desc = input.shortDesc;
-    if (input.description !== undefined) patch.description = input.description;
-    if (input.categoryId !== undefined) patch.category_id = input.categoryId;
-    const { error } = await svc.from("apps").update(patch).eq("id", id).eq("developer_id", user.id);
-    if (error) throw error;
-    return jsonOk({ ok: true });
+      const patch: { name?: string; short_desc?: string; description?: string; category_id?: number | null } = {};
+      if (input.name !== undefined) patch.name = input.name;
+      if (input.shortDesc !== undefined) patch.short_desc = input.shortDesc;
+      if (input.description !== undefined) patch.description = input.description;
+      if (input.categoryId !== undefined) patch.category_id = input.categoryId;
+      if (Object.keys(patch).length > 0) await trx.updateTable("apps").set(patch).where("id", "=", id).where("developer_id", "=", user.id).execute();
+      return jsonOk({ ok: true });
+    });
   } catch (e) {
     return internalError(e);
   }

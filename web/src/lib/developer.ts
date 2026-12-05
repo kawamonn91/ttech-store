@@ -1,9 +1,10 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Selectable } from "kysely";
 import { z } from "zod";
 import { PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
-import { isUuid } from "./db";
+import { asService, isUuid, type Db } from "./db";
 import { jsonError } from "./http";
-import { serviceClient, sessionClient } from "./supabase";
+import { sessionClient } from "./supabase";
+import type { Apps } from "./db/schema";
 import { hasControlChars } from "./text";
 
 // ---------------------------------------------------------------- 名前の検証
@@ -148,37 +149,37 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 }
 
 /** BANされていないか(BANされたユーザーは、開発者としての操作もできない) */
-async function isBanned(svc: SupabaseClient, userId: string): Promise<boolean> {
-  const { data } = await svc.from("profiles").select("banned_at").eq("id", userId).maybeSingle();
-  return !!data?.banned_at;
+async function isBanned(userId: string): Promise<boolean> {
+  const row = await asService((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
+  return !!row?.banned_at;
 }
 
 /** ログイン中の、BANされていないユーザーを求める。開発者の登録などで使う */
-export async function requireUser(): Promise<{ user: SessionUser; svc: SupabaseClient } | { response: Response }> {
+export async function requireUser(): Promise<{ user: SessionUser } | { response: Response }> {
   const user = await getSessionUser();
   if (!user) return { response: jsonError("ログインしてください", 401) };
-  const svc = serviceClient();
-  if (await isBanned(svc, user.id)) return { response: jsonError("このアカウントは利用を停止されています", 403) };
-  return { user, svc };
+  if (await isBanned(user.id)) return { response: jsonError("このアカウントは利用を停止されています", 403) };
+  return { user };
 }
 
 /**
  * 承認済みの開発者としてログインしていることを求める。
- * この後にだけ service_role のクライアントを使う(所有者の確認は、各ルートで、アプリの developer_id と照合する)。
+ * この後にだけ asService を使う(所有者の確認は、各ルートで、アプリの developer_id と照合する)。
  */
-export async function requireDeveloper(): Promise<{ user: SessionUser; developer: DeveloperRow; svc: SupabaseClient } | { response: Response }> {
+export async function requireDeveloper(): Promise<{ user: SessionUser; developer: DeveloperRow } | { response: Response }> {
   const auth = await requireUser();
   if ("response" in auth) return auth;
-  const { data } = await auth.svc
-    .from("developers")
-    .select("user_id, name, contact_email, website, status, review_mode, terms_accepted_at")
-    .eq("user_id", auth.user.id)
-    .maybeSingle();
-  const developer = data as DeveloperRow | null;
+  const developer = (await asService((trx) =>
+    trx
+      .selectFrom("developers")
+      .select(["user_id", "name", "contact_email", "website", "status", "review_mode", "terms_accepted_at"])
+      .where("user_id", "=", auth.user.id)
+      .executeTakeFirst(),
+  )) as DeveloperRow | undefined;
   if (!developer) return { response: jsonError("開発者として登録してください", 403, { code: "not_developer" }) };
   if (developer.status === "suspended") return { response: jsonError("この開発者アカウントは停止されています。運営にお問い合わせください", 403, { code: "suspended" }) };
   if (developer.status !== "approved") return { response: jsonError("開発者アカウントはまだ承認されていません", 403, { code: "pending" }) };
-  return { user: auth.user, developer, svc: auth.svc };
+  return { user: auth.user, developer };
 }
 
 /** 運営に停止されたアプリは、開発者からは変更できない */
@@ -187,19 +188,12 @@ export function appSuspendedResponse(): Response {
 }
 
 /** 指定されたカテゴリがあるか */
-export async function categoryExists(svc: SupabaseClient, categoryId: number): Promise<boolean> {
-  const { data } = await svc.from("categories").select("id").eq("id", categoryId).maybeSingle();
-  return Boolean(data);
+export async function categoryExists(trx: Db, categoryId: number): Promise<boolean> {
+  return Boolean(await trx.selectFrom("categories").select("id").where("id", "=", categoryId).executeTakeFirst());
 }
 
 /** 自分のアプリを取得する。他人のアプリ・存在しないアプリは、どちらも null(存在を知らせない) */
-export async function loadOwnApp<T extends string = "id, slug, name, package_name, status, developer_id">(
-  svc: SupabaseClient,
-  appId: string,
-  userId: string,
-  columns: T = "id, slug, name, package_name, status, developer_id" as T,
-) {
+export async function loadOwnApp(trx: Db, appId: string, userId: string): Promise<Selectable<Apps> | null> {
   if (!isUuid(appId)) return null;
-  const { data } = await svc.from("apps").select(columns).eq("id", appId).eq("developer_id", userId).maybeSingle();
-  return data as Record<string, unknown> | null;
+  return (await trx.selectFrom("apps").selectAll().where("id", "=", appId).where("developer_id", "=", userId).executeTakeFirst()) ?? null;
 }

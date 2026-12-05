@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { fakeSupabase } from "@/lib/testing/fake-supabase";
+import { useFakeDb, type FakeDb } from "@/lib/testing/fake-db";
 
 let auth: unknown;
-let fake: ReturnType<typeof fakeSupabase>;
+let fake: FakeDb;
 
 const r2 = vi.hoisted(() => ({
   headObject: vi.fn(),
@@ -14,7 +14,7 @@ const r2 = vi.hoisted(() => ({
 const dispatch = vi.hoisted(() => ({ dispatchScan: vi.fn() }));
 
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
-vi.mock("@/lib/supabase", () => ({ serviceClient: () => fake.client }));
+vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
 vi.mock("@/lib/r2", async (orig) => ({ ...(await orig<typeof import("@/lib/r2")>()), ...r2 }));
 vi.mock("@/lib/scan-dispatch", () => dispatch);
 
@@ -30,12 +30,10 @@ const call = (id = REL_ID) =>
 
 beforeEach(() => {
   auth = { admin: { id: "admin-1", email: "a@example.com" } };
-  fake = fakeSupabase({
+  fake = useFakeDb({
     results: {
-      "app_releases.select": {
-        data: { id: REL_ID, app_id: APP_ID, apk_key: `upload/${APP_ID}/${REL_ID}.apk`, status: "uploaded" },
-      },
-      "app_releases.update": { data: { id: REL_ID }, error: null },
+      "app_releases.select": { id: REL_ID, app_id: APP_ID, apk_key: `upload/${APP_ID}/${REL_ID}.apk`, status: "uploaded" },
+      "app_releases.update": { id: REL_ID },
     },
   });
   r2.headObject.mockReset().mockResolvedValue({ size: 1024 });

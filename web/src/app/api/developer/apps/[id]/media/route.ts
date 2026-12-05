@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
+import { asService } from "@/lib/db";
 import { appSuspendedResponse, loadOwnApp, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { ImageError, processImage } from "@/lib/images";
+import { serviceClient } from "@/lib/supabase";
 
 const BUCKET = "app-media";
 
@@ -13,7 +15,8 @@ const BUCKET = "app-media";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireDeveloper();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
+  const storage = serviceClient().storage;
   const { id } = await params;
 
   const form = await request.formData().catch(() => null);
@@ -23,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (file.size > DEVELOPER_LIMITS.maxImageBytes) return jsonError(`画像は ${DEVELOPER_LIMITS.maxImageBytes / 1024 / 1024}MB 以下にしてください`, 413);
 
   try {
-    const app = await loadOwnApp(svc, id, user.id, "id, status, developer_id, icon_path, screenshots");
+    const app = await asService((trx) => loadOwnApp(trx, id, user.id));
     if (!app) return jsonError("アプリが見つかりません", 404);
     if (app.status === "suspended") return appSuspendedResponse();
     const screenshots = (app.screenshots as string[] | null) ?? [];
@@ -40,18 +43,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const path = `${id}/${kind}-${Date.now()}.png`;
-    const { error: uploadError } = await svc.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: false });
+    const { error: uploadError } = await storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: false });
     if (uploadError) throw uploadError;
 
     const patch = kind === "icon" ? { icon_path: path } : { screenshots: [...screenshots, path] };
-    const { error } = await svc.from("apps").update(patch).eq("id", id).eq("developer_id", user.id);
-    if (error) {
-      await svc.storage.from(BUCKET).remove([path]).catch(() => {});
+    try {
+      await asService((trx) => trx.updateTable("apps").set(patch).where("id", "=", id).where("developer_id", "=", user.id).execute());
+    } catch (error) {
+      await storage.from(BUCKET).remove([path]).catch(() => {});
       throw error;
     }
     // 置き換えられた古いアイコンは消す(失敗しても構わない)
     const old = app.icon_path as string | null;
-    if (kind === "icon" && old && old !== path && old.startsWith(`${id}/`)) await svc.storage.from(BUCKET).remove([old]).catch(() => {});
+    if (kind === "icon" && old && old !== path && old.startsWith(`${id}/`)) await storage.from(BUCKET).remove([old]).catch(() => {});
 
     return jsonOk({ ok: true, path });
   } catch (e) {
@@ -65,21 +69,23 @@ const DeleteBody = z.object({ path: z.string().min(1).max(300) });
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireDeveloper();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
+  const storage = serviceClient().storage;
   const { id } = await params;
 
   const body = await parseJsonBody(request, DeleteBody);
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const app = await loadOwnApp(svc, id, user.id, "id, status, developer_id, screenshots");
+    const app = await asService((trx) => loadOwnApp(trx, id, user.id));
     if (!app) return jsonError("アプリが見つかりません", 404);
     const screenshots = (app.screenshots as string[] | null) ?? [];
     if (!body.data.path.startsWith(`${id}/`) || !screenshots.includes(body.data.path)) return jsonError("画像が見つかりません", 404);
 
-    const { error } = await svc.from("apps").update({ screenshots: screenshots.filter((p) => p !== body.data.path) }).eq("id", id).eq("developer_id", user.id);
-    if (error) throw error;
-    await svc.storage.from(BUCKET).remove([body.data.path]).catch(() => {});
+    await asService((trx) =>
+      trx.updateTable("apps").set({ screenshots: screenshots.filter((p) => p !== body.data.path) }).where("id", "=", id).where("developer_id", "=", user.id).execute(),
+    );
+    await storage.from(BUCKET).remove([body.data.path]).catch(() => {});
     return jsonOk({ ok: true });
   } catch (e) {
     return internalError(e);

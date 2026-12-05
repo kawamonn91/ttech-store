@@ -1,9 +1,10 @@
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeSupabase, type FakeCall } from "@/lib/testing/fake-supabase";
+import { pgError, useFakeDb, type FakeDbCall } from "@/lib/testing/fake-db";
+import { fakeSupabase } from "@/lib/testing/fake-supabase";
 
 // ---- 認証(セッション)・R2・GitHub・メールは差し替える。判定・検証・DB操作は本物のコードを通す
-const state = vi.hoisted(() => ({ auth: null as null | { user: unknown; developer?: unknown; svc: unknown } }));
+const state = vi.hoisted(() => ({ auth: null as null | { user: unknown; developer?: unknown }, storage: null as unknown }));
 vi.mock("@/lib/developer", async (orig) => {
   const actual = await orig<typeof import("@/lib/developer")>();
   const { jsonError } = await import("@/lib/http");
@@ -16,6 +17,9 @@ const r2 = vi.hoisted(() => ({
 vi.mock("@/lib/r2", async (orig) => ({ ...(await orig<typeof import("@/lib/r2")>()), ...r2 }));
 const dispatch = vi.hoisted(() => ({ dispatchScan: vi.fn() }));
 vi.mock("@/lib/scan-dispatch", () => dispatch);
+// DB は偽物(fake-db)、ファイル置き場(Storage)は fake-supabase の記録を使う
+vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
+vi.mock("@/lib/supabase", async (orig) => ({ ...(await orig<typeof import("@/lib/supabase")>()), serviceClient: () => state.storage }));
 
 import { DELETE as deleteMedia, POST as postMedia } from "./apps/[id]/media/route";
 import { PATCH as patchApp } from "./apps/[id]/route";
@@ -29,17 +33,35 @@ const USER = { id: "11111111-1111-1111-1111-111111111111", email: "kei@example.c
 const APP_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const REL_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 
-function login(fake: ReturnType<typeof fakeSupabase>, over: { user?: object } = {}) {
-  state.auth = { user: { ...USER, ...over.user }, developer: { name: "ケイ", status: "approved", review_mode: "auto" }, svc: fake.client };
+/** 結果の書き方は以前(supabase-js)の { data, error, count } のまま。error は pg のエラーとして投げる */
+type Spec = { data?: unknown; error?: { message: string; code?: string } | null; count?: number } | ((c: FakeDbCall) => Spec);
+function fakes(options: { results?: Record<string, Spec> } = {}) {
+  const storage = fakeSupabase();
+  state.storage = storage.client;
+  const toDb = (spec: Spec) => (call: FakeDbCall) => {
+    const r = typeof spec === "function" ? spec(call) : spec;
+    if (typeof r === "function") return undefined;
+    if (r?.error) throw pgError(r.error.code ?? "XX000", r.error.message);
+    if (r && r.count !== undefined && !("data" in r)) return { count: r.count };
+    return r?.data ?? undefined;
+  };
+  const db = useFakeDb({ results: Object.fromEntries(Object.entries(options.results ?? {}).map(([k, v]) => [k, toDb(v)])) });
+  return { callsTo: db.callsTo, storageCalls: storage.storageCalls };
+}
+
+function login(_fake: ReturnType<typeof fakes>, over: { user?: object } = {}) {
+  state.auth = { user: { ...USER, ...over.user }, developer: { name: "ケイ", status: "approved", review_mode: "auto" } };
 }
 const json = (body: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-const isCount = (c: FakeCall) => c.chain.some(([m, a]) => m === "select" && (a[1] as { head?: boolean } | undefined)?.head);
+/** 件数の問い合わせ(select に式の関数を渡している) */
+const isCount = (c: FakeDbCall) => c.chain.some(([m, a]) => m === "select" && typeof a[0] === "function");
 
 const OWN_APP = { id: APP_ID, slug: "kei", name: "ケイ", package_name: "jp.kei.app", status: "draft", developer_id: USER.id };
 
 beforeEach(() => {
   state.auth = null;
+  fakes();
   vi.stubEnv("RESEND_API_KEY", "re_test");
   vi.stubEnv("ADMIN_NOTIFY_EMAIL", "owner@example.com");
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, text: async () => "" })));
@@ -63,7 +85,7 @@ describe("POST /api/developer/register(開発者の会員登録)", () => {
   });
 
   it("承認を待たず、すぐ使える開発者(承認済み・自動審査)として登録される。規約の同意日時が残る", async () => {
-    const fake = fakeSupabase();
+    const fake = fakes();
     login(fake);
     const res = await postRegister(json(ok));
     expect(res.status).toBe(200);
@@ -73,7 +95,7 @@ describe("POST /api/developer/register(開発者の会員登録)", () => {
   });
 
   it("運営に、登録があったことをメールで知らせる(送れなくても登録は成功する)", async () => {
-    const fake = fakeSupabase();
+    const fake = fakes();
     login(fake);
     await postRegister(json(ok));
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -82,18 +104,18 @@ describe("POST /api/developer/register(開発者の会員登録)", () => {
   });
 
   it("規約に同意していない・名前が短い・使えない語を含む名前は拒否する。DBには書かない", async () => {
-    const fake = fakeSupabase();
+    const fake = fakes();
     login(fake);
     expect((await postRegister(json({ ...ok, acceptTerms: false }))).status).toBe(400);
     expect((await postRegister(json({ ...ok, name: "あ" }))).status).toBe(400);
     const reserved = await postRegister(json({ ...ok, name: "Google Japan" }));
     expect(reserved.status).toBe(400);
     expect((await reserved.json()).error).toContain("紛らわしい");
-    expect(fake.calls.filter((c) => c.table === "developers" && c.op !== "select")).toHaveLength(0);
+    expect(fake.callsTo("developers").filter((c) => c.op !== "select")).toHaveLength(0);
   });
 
   it("メールアドレスの確認が済んでいなければ 403", async () => {
-    const fake = fakeSupabase();
+    const fake = fakes();
     login(fake, { user: { emailConfirmed: false } });
     const res = await postRegister(json(ok));
     expect(res.status).toBe(403);
@@ -102,7 +124,7 @@ describe("POST /api/developer/register(開発者の会員登録)", () => {
 
   it("停止された開発者は 403。すでに承認済みなら何もしない。以前の申請(pending)は承認済みに更新する", async () => {
     let status: string | null = "suspended";
-    const fake = fakeSupabase({ results: { "developers.select": () => ({ data: status ? { status } : null }) } });
+    const fake = fakes({ results: { "developers.select": () => ({ data: status ? { status } : null }) } });
     login(fake);
     expect((await postRegister(json(ok))).status).toBe(403);
     status = "approved";
@@ -114,7 +136,7 @@ describe("POST /api/developer/register(開発者の会員登録)", () => {
   });
 
   it("同じ開発者名(大文字小文字違いを含む)がすでにあれば 409", async () => {
-    const fake = fakeSupabase({ results: { "developers.insert": { error: { message: 'duplicate key value violates unique constraint "developers_name_lower_key"', code: "23505" } as never } } });
+    const fake = fakes({ results: { "developers.insert": { error: { message: 'duplicate key value violates unique constraint "developers_name_lower_key"', code: "23505" } as never } } });
     login(fake);
     const res = await postRegister(json(ok));
     expect(res.status).toBe(409);
@@ -126,9 +148,9 @@ describe("POST /api/developer/apps(アプリの登録)", () => {
   const body = { packageName: "jp.kei.weightlog", name: "体重ログ", shortDesc: "体重を記録", description: "説明" };
   const setup = (over: { count?: number; insert?: unknown | ((n: number) => unknown); category?: unknown } = {}) => {
     let inserts = 0;
-    return fakeSupabase({
+    return fakes({
       results: {
-        "apps.select": (c: FakeCall) => (isCount(c) ? { count: over.count ?? 0 } : { data: null }),
+        "apps.select": (c: FakeDbCall) => (isCount(c) ? { count: over.count ?? 0 } : { data: null }),
         "categories.select": { data: "category" in over ? over.category : { id: 2 } },
         "apps.insert": () => {
           inserts++;
@@ -199,7 +221,7 @@ describe("POST /api/developer/apps(アプリの登録)", () => {
 
 describe("PATCH /api/developer/apps/:id(掲載内容の更新)", () => {
   const patch = (id: string, body: unknown) => patchApp(new Request("http://localhost/api", { method: "PATCH", body: JSON.stringify(body) }), ctx(id));
-  const setup = (app: unknown = OWN_APP) => fakeSupabase({ results: { "apps.select": { data: app }, "categories.select": { data: { id: 3 } } } });
+  const setup = (app: unknown = OWN_APP) => fakes({ results: { "apps.select": { data: app }, "categories.select": { data: { id: 3 } } } });
 
   it("自分のアプリの名前・説明・カテゴリだけを更新できる(状態・パッケージ名の指定は無視される)", async () => {
     const fake = setup();
@@ -223,9 +245,9 @@ describe("PATCH /api/developer/apps/:id(掲載内容の更新)", () => {
 
 describe("POST /api/developer/apps/:id/releases(アップロードの開始)", () => {
   const setup = (over: { count?: number; app?: unknown } = {}) =>
-    fakeSupabase({
+    fakes({
       results: {
-        "apps.select": (c: FakeCall) => (c.chain.some(([m]) => m === "maybeSingle") ? { data: "app" in over ? over.app : OWN_APP } : { data: [{ id: APP_ID }] }),
+        "apps.select": { data: "app" in over ? over.app : OWN_APP },
         "app_releases.select": { count: over.count ?? 0 },
         "app_releases.insert": { error: null },
       },
@@ -260,7 +282,7 @@ describe("POST /api/developer/releases/:id/uploaded(アップロード完了→�
   const release = (over: Record<string, unknown> = {}, appOver: Record<string, unknown> = {}) => ({
     id: REL_ID, app_id: APP_ID, apk_key: upKey, status: "uploaded", app: { id: APP_ID, developer_id: USER.id, status: "draft", ...appOver }, ...over,
   });
-  const setup = (rel: unknown = release()) => fakeSupabase({ results: { "app_releases.select": { data: rel }, "app_releases.update": { data: { id: REL_ID }, error: null } } });
+  const setup = (rel: unknown = release()) => fakes({ results: { "app_releases.select": { data: rel }, "app_releases.update": { data: { id: REL_ID }, error: null } } });
   const call = () => postUploaded(json({}), ctx(REL_ID));
 
   beforeEach(() => {
@@ -332,7 +354,7 @@ describe("POST /api/developer/releases/:id/uploaded(アップロード完了→�
 
 describe("POST /api/developer/apps/:id/visibility(公開・非公開)", () => {
   const setup = (over: { app?: unknown; published?: unknown[] } = {}) =>
-    fakeSupabase({ results: { "apps.select": { data: "app" in over ? over.app : OWN_APP }, "app_releases.select": { data: over.published ?? [{ id: REL_ID }] }, "apps.update": { error: null } } });
+    fakes({ results: { "apps.select": { data: "app" in over ? over.app : OWN_APP }, "app_releases.select": { data: over.published ?? [{ id: REL_ID }] }, "apps.update": { error: null } } });
 
   it("公開済みのリリースがあれば公開でき、いつでも非公開(下書き)に戻せる", async () => {
     const fake = setup();
@@ -361,7 +383,7 @@ describe("アイコン・スクリーンショット(/api/developer/apps/:id/med
     return postMedia(new Request("http://localhost/api", { method: "POST", body: form }), ctx(id));
   };
   const setup = (app: unknown = { ...OWN_APP, icon_path: `${APP_ID}/icon-1.png`, screenshots: [] }) =>
-    fakeSupabase({ results: { "apps.select": { data: app }, "apps.update": { error: null } } });
+    fakes({ results: { "apps.select": { data: app }, "apps.update": { error: null } } });
 
   it("アイコン: 検査して 512×512 のPNGに作り直して保存し、パスを更新し、古いアイコンを削除する", async () => {
     const fake = setup();

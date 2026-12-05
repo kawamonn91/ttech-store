@@ -74,4 +74,17 @@ export function asService<T>(fn: (trx: Db) => Promise<T>): Promise<T> {
   });
 }
 
+/**
+ * jsonb の列の値を JSON の文字列にする。pg のドライバーは JS の配列を PostgreSQL の配列(text[] など)の形にして送るため、
+ * jsonb の列に配列やオブジェクトを書くときは、文字列にして渡す(text[] の列は配列のまま渡すこと)。
+ */
+const JSONB_COLUMNS = new Set(["scan_result", "policy_findings", "detail"]);
+export function withJsonb<T extends Record<string, unknown>>(row: T): T {
+  const out: Record<string, unknown> = { ...row };
+  for (const key of Object.keys(out)) {
+    if (JSONB_COLUMNS.has(key) && out[key] !== null && out[key] !== undefined && typeof out[key] !== "string") out[key] = JSON.stringify(out[key]);
+  }
+  return out as T;
+}
+
 export { sql };

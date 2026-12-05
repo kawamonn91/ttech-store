@@ -1,29 +1,16 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { apkKey, uploadKey } from "./r2";
 import { finalizeUploadedRelease } from "./release-upload";
+import { useFakeDb, type FakeDbCall } from "./testing/fake-db";
 
-function makeFakeSvc(claimed: boolean) {
-  const updateCalls: Array<Record<string, unknown>> = [];
-  const chain = {
-    update(payload: Record<string, unknown>) {
-      updateCalls.push(payload);
-      return chain;
-    },
-    eq() {
-      return chain;
-    },
-    select() {
-      return chain;
-    },
-    async maybeSingle() {
-      return { data: claimed ? { id: "rel-1" } : null, error: null };
-    },
-  };
-  return {
-    svc: { from: () => chain } as unknown as SupabaseClient,
-    updateCalls,
-  };
+vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+
+/** claimed: 確定の更新(apk_key がまだアップロード先の行だけ)が1行に当たるか */
+function makeFakeDb(claimed: boolean) {
+  const fake = useFakeDb({
+    results: { "app_releases.update": (call: FakeDbCall) => (call.chain.some(([m]) => m === "returning") ? (claimed ? { id: "rel-1" } : undefined) : undefined) },
+  });
+  return { fake, updateCalls: () => fake.callsTo("app_releases", "update").map((c) => c.payload as Record<string, unknown>) };
 }
 
 describe("finalizeUploadedRelease", () => {
@@ -33,11 +20,10 @@ describe("finalizeUploadedRelease", () => {
   const toKey = apkKey(appId, releaseId);
 
   it("すでに apkKey へ確定済みのリリースに対する二重 POST は 409 を返し、確定済み APK を削除しない", async () => {
-    const { svc } = makeFakeSvc(true);
+    makeFakeDb(true);
     const deleteObject = vi.fn(async () => {});
     const copyObject = vi.fn(async () => true);
     const res = await finalizeUploadedRelease(
-      svc,
       { id: releaseId, app_id: appId, apk_key: toKey, status: "uploaded" },
       {
         headObject: vi.fn(async () => ({ size: 1024 })),
@@ -52,14 +38,13 @@ describe("finalizeUploadedRelease", () => {
   });
 
   it("コピー後にサイズが上限を超えていた場合(TOCTOU)、コピー先とアップロード元を両方削除して 413 を返す", async () => {
-    const { svc } = makeFakeSvc(true);
+    makeFakeDb(true);
     const deleteObject = vi.fn(async () => {});
     const headObject = vi
       .fn()
       .mockResolvedValueOnce({ size: 100 }) // copy 前
       .mockResolvedValueOnce({ size: 500 }); // copy 後に上限超過
     const res = await finalizeUploadedRelease(
-      svc,
       { id: releaseId, app_id: appId, apk_key: fromKey, status: "uploaded" },
       {
         headObject,
@@ -75,11 +60,10 @@ describe("finalizeUploadedRelease", () => {
   });
 
   it("並行二重 POST で DB の原子的更新に負けた場合は 409 を返し、toKey を削除せず検査も重複起動しない", async () => {
-    const { svc } = makeFakeSvc(false);
+    makeFakeDb(false);
     const deleteObject = vi.fn(async () => {});
     const dispatchScan = vi.fn(async () => ({ dispatched: true as const }));
     const res = await finalizeUploadedRelease(
-      svc,
       { id: releaseId, app_id: appId, apk_key: fromKey, status: "uploaded" },
       {
         headObject: vi.fn(async () => ({ size: 1024 })),
@@ -94,11 +78,10 @@ describe("finalizeUploadedRelease", () => {
   });
 
   it("正常時は uploadKey のみ削除し、apkKey でスキャンを起動する", async () => {
-    const { svc } = makeFakeSvc(true);
+    makeFakeDb(true);
     const deleteObject = vi.fn(async () => {});
     const dispatchScan = vi.fn(async () => ({ dispatched: true as const }));
     const res = await finalizeUploadedRelease(
-      svc,
       { id: releaseId, app_id: appId, apk_key: fromKey, status: "uploaded" },
       {
         headObject: vi.fn(async () => ({ size: 2048 })),

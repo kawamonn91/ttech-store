@@ -1,4 +1,4 @@
-import { isUniqueViolation } from "@/lib/db";
+import { asService, isUniqueViolation } from "@/lib/db";
 import { firstIssue, nameProblem, RegisterBody, requireUser } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { sendAdminMail } from "@/lib/mail";
@@ -14,7 +14,7 @@ import { developerRegisteredMail } from "@/lib/notify";
 export async function POST(request: Request) {
   const auth = await requireUser();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
 
   const body = await parseJsonBody(request, RegisterBody);
   if (!body.success) return jsonError(firstIssue(body.error), 400);
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   if (!contactEmail) return jsonError("連絡先のメールアドレスを入力してください", 400);
 
   try {
-    const { data: existing } = await svc.from("developers").select("status").eq("user_id", user.id).maybeSingle();
+    const existing = await asService((trx) => trx.selectFrom("developers").select("status").where("user_id", "=", user.id).executeTakeFirst());
     if (existing?.status === "suspended") return jsonError("この開発者アカウントは停止されています。運営にお問い合わせください", 403, { code: "suspended" });
     if (existing?.status === "approved") return jsonOk({ ok: true, already: true });
 
@@ -35,16 +35,18 @@ export async function POST(request: Request) {
       name: body.data.name,
       contact_email: contactEmail,
       website: body.data.website ?? null,
-      status: "approved",
-      review_mode: "auto",
+      status: "approved" as const,
+      review_mode: "auto" as const,
       terms_accepted_at: new Date().toISOString(),
     };
     // 以前の申請フォームで「承認待ち(pending)」になっている人は、そのまま承認済みにする
-    const { error } = existing
-      ? await svc.from("developers").update(row).eq("user_id", user.id)
-      : await svc.from("developers").insert({ user_id: user.id, ...row });
-    if (error) {
-      if (isUniqueViolation(error)) {
+    try {
+      await asService(async (trx) => {
+        if (existing) await trx.updateTable("developers").set(row).where("user_id", "=", user.id).execute();
+        else await trx.insertInto("developers").values({ user_id: user.id, ...row }).execute();
+      });
+    } catch (error) {
+      if (isUniqueViolation(error as { code?: string; message: string })) {
         return jsonError("その開発者名は、すでに使われています。別の名前にしてください", 409);
       }
       throw error;

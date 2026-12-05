@@ -1,8 +1,7 @@
 import { requireAdmin } from "@/lib/admin";
-import { isUuid } from "@/lib/db";
+import { asService, isUuid } from "@/lib/db";
 import { internalError, jsonError } from "@/lib/http";
 import { finalizeUploadedRelease } from "@/lib/release-upload";
-import { serviceClient } from "@/lib/supabase";
 
 /**
  * アップロード完了の通知（管理者用）。
@@ -16,11 +15,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!isUuid(id)) return jsonError("リクエストが不正です", 400);
 
   try {
-    const supabase = serviceClient();
-    const { data: release } = await supabase.from("app_releases").select("id, app_id, apk_key, status").eq("id", id).maybeSingle();
+    const release = await asService((trx) =>
+      trx.selectFrom("app_releases").select(["id", "app_id", "apk_key", "status"]).where("id", "=", id).executeTakeFirst(),
+    );
     if (!release) return jsonError("リリースが見つかりません", 404);
 
-    return await finalizeUploadedRelease(supabase, release);
+    return await finalizeUploadedRelease(release);
   } catch (e) {
     return internalError(e);
   }

@@ -102,7 +102,7 @@ describe("reviewScannedRelease: 自動承認", () => {
     const fake = setup({ latestVersion: 7 });
     const r = await reviewScannedRelease("rel-1", scan({ versionCode: 7 }));
     expect(r).toMatchObject({ kind: "ok", status: "scanned", autoApproved: false });
-    expect((updateOf(fake).policy_findings as { code: string }[]).map((f) => f.code)).toContain("release.version-not-newer");
+    expect((JSON.parse(updateOf(fake).policy_findings as string) as { code: string }[]).map((f) => f.code)).toContain("release.version-not-newer");
   });
 });
 

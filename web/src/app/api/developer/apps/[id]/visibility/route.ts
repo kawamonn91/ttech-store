@@ -1,3 +1,4 @@
+import { asService } from "@/lib/db";
 import { z } from "zod";
 import { appSuspendedResponse, loadOwnApp, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
@@ -12,27 +13,28 @@ const Body = z.object({ visible: z.boolean() });
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireDeveloper();
   if ("response" in auth) return auth.response;
-  const { user, svc } = auth;
+  const { user } = auth;
   const { id } = await params;
 
   const body = await parseJsonBody(request, Body);
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const app = await loadOwnApp(svc, id, user.id);
-    if (!app) return jsonError("アプリが見つかりません", 404);
-    if (app.status === "suspended") return appSuspendedResponse();
+    return await asService(async (trx) => {
+      const app = await loadOwnApp(trx, id, user.id);
+      if (!app) return jsonError("アプリが見つかりません", 404);
+      if (app.status === "suspended") return appSuspendedResponse();
 
-    if (body.data.visible) {
-      const { data: published } = await svc.from("app_releases").select("id").eq("app_id", id).eq("status", "published").limit(1);
-      if (!published?.length) {
-        return jsonError("公開できるリリースがまだありません。APKをアップロードして、審査を通してください", 409);
+      if (body.data.visible) {
+        const published = await trx.selectFrom("app_releases").select("id").where("app_id", "=", id).where("status", "=", "published").limit(1).executeTakeFirst();
+        if (!published) {
+          return jsonError("公開できるリリースがまだありません。APKをアップロードして、審査を通してください", 409);
+        }
       }
-    }
-    const status = body.data.visible ? "published" : "draft";
-    const { error } = await svc.from("apps").update({ status }).eq("id", id).eq("developer_id", user.id);
-    if (error) throw error;
-    return jsonOk({ ok: true, status });
+      const status = body.data.visible ? "published" : "draft";
+      await trx.updateTable("apps").set({ status }).where("id", "=", id).where("developer_id", "=", user.id).execute();
+      return jsonOk({ ok: true, status });
+    });
   } catch (e) {
     return internalError(e);
   }
