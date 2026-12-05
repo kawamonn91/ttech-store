@@ -39,3 +39,23 @@ export async function sendMailTo(to: string, message: MailMessage, fetchImpl: ty
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error("宛先のメールアドレスが不正です");
   await sendWithResend(apiKey, to, message, fetchImpl);
 }
+
+/**
+ * メールアドレスの確認のメール(Better Auth の登録)。RESEND_API_KEY が無ければ送らずにログに出すだけ
+ * (ほかのメールと同じく、メールの設定が無くても登録の処理そのものは止めない)。
+ */
+export async function sendVerificationMail(to: string, url: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const message = {
+    subject: "メールアドレスの確認",
+    text: `T-tech Store へのご登録ありがとうございます。\n次のリンクを開くと、メールアドレスの確認が終わります。\n\n${url}\n\n心当たりがない場合は、このメールを破棄してください。`,
+  };
+  try {
+    await sendMailTo(to, message, fetchImpl);
+  } catch (e) {
+    if (e instanceof MailNotConfiguredError) {
+      console.warn("確認のメールを送れません(RESEND_API_KEY が未設定)。宛先:", to);
+      return;
+    }
+    throw e;
+  }
+}

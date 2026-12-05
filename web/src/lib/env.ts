@@ -43,4 +43,22 @@ export const env = {
   /** 差出人。ドメイン未認証のうちは Resend の onboarding@resend.dev(自分のアカウントのメール宛にだけ送れる) */
   mailFrom: () => process.env.MAIL_FROM || "T-tech Store <onboarding@resend.dev>",
   siteUrl: () => process.env.NEXT_PUBLIC_SITE_URL ?? "https://store.kawamonn.com",
+
+  // ---- ログイン(Better Auth。フェーズ4)
+  /** Better Auth が DB につなぐ接続文字列(ロール ttech_auth) */
+  authDatabaseUrl: () => required("AUTH_DATABASE_URL"),
+  /** セッションの署名などに使う秘密の値 */
+  betterAuthSecret: () => required("BETTER_AUTH_SECRET"),
+  googleClientId: () => required("GOOGLE_CLIENT_ID"),
+  googleClientSecret: () => required("GOOGLE_CLIENT_SECRET"),
+  /** TOTP の秘密鍵を暗号化する鍵(32バイトを16進の64文字で) */
+  mfaEncryptionKey: () => {
+    const v = required("MFA_ENCRYPTION_KEY");
+    if (!/^[0-9a-fA-F]{64}$/.test(v)) throw new Error("環境変数 MFA_ENCRYPTION_KEY は16進の64文字にしてください");
+    return v;
+  },
+  /** true ならメールアドレスの確認をせずに登録を終える(今の Supabase の autoconfirm に合わせる) */
+  authAutoconfirm: () => process.env.AUTH_AUTOCONFIRM === "true",
+  /** 移行の途中だけ: Supabase Auth のトークンも受け付ける(古い版のアプリのため。フェーズ4の最後に外す) */
+  legacySupabaseAuth: () => process.env.LEGACY_SUPABASE_AUTH === "1",
 };
