@@ -110,8 +110,9 @@ export function openZip(file) {
     if (entry.method === 0) return readAt(fd, start, Math.min(n, entry.compressedSize));
     try {
       // 先頭の一部だけを読んで、途中まで展開する(Z_SYNC_FLUSH なので、途切れていても出力できた分は返る)
+      // ZIP爆弾対策として、先頭判定でも展開サイズに明確な上限(64KB)を設ける
       const raw = readAt(fd, start, Math.min(entry.compressedSize, 4096));
-      return inflateRawSync(raw, { finishFlush: constants.Z_SYNC_FLUSH }).subarray(0, n);
+      return inflateRawSync(raw, { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: Math.max(n * 4, 64 * 1024) }).subarray(0, n);
     } catch {
       return Buffer.alloc(0);
     }

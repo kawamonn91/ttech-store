@@ -80,3 +80,16 @@ test("署名の情報: 署名方式(v1/v2/v3)と、証明書の持ち主(デバ�
   assert.equal(debug.v2, false);
   assert.match(debug.subject, /CN=Android Debug/);
 });
+
+test("validateScanUrls は許可されたオリジン・パスのみ通し、SSRF や任意の callback 先を拒否する", async () => {
+  const { validateScanUrls } = await import("./inspect.mjs");
+  const id = "11111111-2222-3333-4444-555555555555";
+  const goodDl = "https://example.r2.cloudflarestorage.com/bucket/apk/a/b.apk?X-Amz-Signature=abc";
+  const goodCb = `https://store.kawamonn.com/api/internal/releases/${id}/scan`;
+
+  assert.equal(validateScanUrls(goodDl, goodCb, id).callbackUrl, goodCb);
+  assert.throws(() => validateScanUrls("http://169.254.169.254/latest/meta-data", goodCb, id), /https/);
+  assert.throws(() => validateScanUrls("https://127.0.0.1/secret", goodCb, id), /ローカルまたはプライベート/);
+  assert.throws(() => validateScanUrls(goodDl, `https://evil.example/api/internal/releases/${id}/scan`, id), /許可リスト/);
+  assert.throws(() => validateScanUrls(goodDl, "https://store.kawamonn.com/api/internal/releases/other/scan", id), /パスが不正/);
+});
