@@ -1,5 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { displayNames, first } from "./db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asService, displayNames } from "./db";
 import type { MailMessage } from "./mail";
 import { stripControlChars } from "./text";
 
@@ -145,60 +145,78 @@ export function developerRegisteredMail(d: DeveloperRegistrationInfo): MailMessa
 }
 
 /** 通知された出来事の内容をDBから読み、メールの文面にする。対象が無ければ null */
-export async function loadNotification(supabase: SupabaseClient, kind: NotifyKind, id: string): Promise<MailMessage | null> {
-  if (kind === "diary_report") {
-    const { data } = await supabase
-      .from("diary_reports")
-      .select("id, reason, detail, entry_body, reporter_id, reported_user_id, created_at")
-      .eq("id", id)
-      .maybeSingle();
+export async function loadNotification(kind: NotifyKind, id: string): Promise<MailMessage | null> {
+  return asService(async (trx) => {
+    if (kind === "diary_report") {
+      const data = await trx
+        .selectFrom("diary_reports")
+        .select(["id", "reason", "detail", "entry_body", "reporter_id", "reported_user_id", "created_at"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+      if (!data) return null;
+      const names = await displayNames(trx, [data.reporter_id, data.reported_user_id]);
+      return diaryReportMail({
+        id: data.id,
+        reason: data.reason,
+        detail: data.detail,
+        entryBody: data.entry_body,
+        reporterName: names.get(data.reporter_id) ?? "(不明)",
+        reportedName: (data.reported_user_id && names.get(data.reported_user_id)) || "(不明)",
+        createdAt: data.created_at,
+      });
+    }
+
+    if (kind === "review_report") {
+      const data = await trx
+        .selectFrom("review_reports")
+        .select((eb) => [
+          "review_reports.id",
+          "review_reports.reason",
+          "review_reports.reporter_id",
+          "review_reports.created_at",
+          jsonObjectFrom(
+            eb
+              .selectFrom("reviews")
+              .select((eb2) => [
+                "reviews.body",
+                "reviews.rating",
+                "reviews.user_id",
+                jsonObjectFrom(eb2.selectFrom("apps").select("apps.name").whereRef("apps.id", "=", "reviews.app_id")).as("app"),
+              ])
+              .whereRef("reviews.id", "=", "review_reports.review_id"),
+          ).as("review"),
+        ])
+        .where("review_reports.id", "=", id as unknown as number) // 数字の文字列のまま渡し、DB に変換させる(これまでと同じ)
+        .executeTakeFirst();
+      if (!data) return null;
+      const review = data.review;
+      const app = review?.app ?? null;
+      const names = await displayNames(trx, [data.reporter_id, review?.user_id]);
+      return reviewReportMail({
+        id: data.id,
+        reason: data.reason,
+        reviewBody: review?.body ?? "",
+        rating: review?.rating ?? null,
+        appName: app?.name ?? "(不明なアプリ)",
+        authorName: (review?.user_id && names.get(review.user_id)) || "(不明)",
+        reporterName: names.get(data.reporter_id) ?? "(不明)",
+        createdAt: data.created_at,
+      });
+    }
+
+    const data = await trx
+      .selectFrom("developers")
+      .select(["user_id", "name", "contact_email", "website", "created_at"])
+      .where("user_id", "=", id)
+      .executeTakeFirst();
     if (!data) return null;
-    const names = await displayNames(supabase, [data.reporter_id, data.reported_user_id]);
-    return diaryReportMail({
-      id: data.id,
-      reason: data.reason,
-      detail: data.detail,
-      entryBody: data.entry_body,
-      reporterName: names.get(data.reporter_id) ?? "(不明)",
-      reportedName: (data.reported_user_id && names.get(data.reported_user_id)) || "(不明)",
+    return developerApplicationMail({
+      userId: data.user_id,
+      name: data.name,
+      contactEmail: data.contact_email,
+      website: data.website,
       createdAt: data.created_at,
     });
-  }
-
-  if (kind === "review_report") {
-    const { data } = await supabase
-      .from("review_reports")
-      .select("id, reason, reporter_id, created_at, review:reviews(body, rating, user_id, app:apps(name))")
-      .eq("id", id)
-      .maybeSingle();
-    if (!data) return null;
-    const review = first(data.review);
-    const app = first(review?.app);
-    const names = await displayNames(supabase, [data.reporter_id, review?.user_id]);
-    return reviewReportMail({
-      id: data.id,
-      reason: data.reason,
-      reviewBody: review?.body ?? "",
-      rating: review?.rating ?? null,
-      appName: app?.name ?? "(不明なアプリ)",
-      authorName: (review?.user_id && names.get(review.user_id)) || "(不明)",
-      reporterName: names.get(data.reporter_id) ?? "(不明)",
-      createdAt: data.created_at,
-    });
-  }
-
-  const { data } = await supabase
-    .from("developers")
-    .select("user_id, name, contact_email, website, created_at")
-    .eq("user_id", id)
-    .maybeSingle();
-  if (!data) return null;
-  return developerApplicationMail({
-    userId: data.user_id,
-    name: data.name,
-    contactEmail: data.contact_email,
-    website: data.website,
-    createdAt: data.created_at,
   });
 }
 

@@ -85,10 +85,12 @@ export function fakeDb(options: FakeDbOptions = {}) {
       {},
       {
         get(_t, prop) {
+          if (prop === "then") return undefined;
           const op = OPS[String(prop)];
           if (op) return (table: string) => builder({ table: table.split(" ")[0], op, payload: undefined, chain: [], role, user });
           return () => trx(role, user);
         },
+        has: (_t, prop) => String(prop) in OPS,
       },
     );
   }

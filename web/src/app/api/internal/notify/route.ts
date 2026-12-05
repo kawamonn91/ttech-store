@@ -4,7 +4,6 @@ import { env } from "@/lib/env";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { MailNotConfiguredError, sendAdminMail } from "@/lib/mail";
 import { loadNotification, NOTIFY_KINDS } from "@/lib/notify";
-import { serviceClient } from "@/lib/supabase";
 
 const Body = z.object({ kind: z.enum(NOTIFY_KINDS), id: z.string().min(1).max(64) });
 
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const message = await loadNotification(serviceClient(), body.data.kind, body.data.id);
+    const message = await loadNotification(body.data.kind, body.data.id);
     if (!message) return jsonError("対象が見つかりません", 404);
     await sendAdminMail(message);
     return jsonOk({ ok: true });

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const sendAdminMail = vi.fn();
 const loadNotification = vi.fn();
 
-vi.mock("@/lib/supabase", () => ({ serviceClient: () => ({}) }));
 vi.mock("@/lib/notify", async (orig) => ({
   ...(await orig<typeof import("@/lib/notify")>()),
   loadNotification: (...a: unknown[]) => loadNotification(...a),
@@ -51,7 +50,7 @@ describe("POST /api/internal/notify", () => {
   it("正しければ内容を読んでメールを送る", async () => {
     const res = await call({ kind: "diary_report", id: "abc" });
     expect(res.status).toBe(200);
-    expect(loadNotification).toHaveBeenCalledWith(expect.anything(), "diary_report", "abc");
+    expect(loadNotification).toHaveBeenCalledWith("diary_report", "abc");
     expect(sendAdminMail).toHaveBeenCalledWith({ subject: "s", text: "t" });
   });
 
