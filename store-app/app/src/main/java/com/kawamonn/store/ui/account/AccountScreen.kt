@@ -101,15 +101,12 @@ private fun SignedInAccount(state: AuthState.SignedIn, contentPadding: PaddingVa
 
     LaunchedEffect(state.userId, reloadTick) {
         container.authRepository.ensureFreshToken()
-        val postgrest = container.postgrest
         runCatching {
-            val profileRows = postgrest.select("profiles", "id=eq.${state.userId}&select=role")
-            role = profileRows.firstOrNull()?.jsonObject?.get("role")?.jsonPrimitive?.contentOrNull
+            // ロール・自分のアプリ・承認待ちのリリース(管理者のみ)を、Web の API から1回で読む(形は以前の PostgREST と同じ)
+            val account = container.api.myAccount()
+            role = account["role"]?.jsonPrimitive?.contentOrNull
 
-            val appRows = postgrest.select(
-                "apps",
-                "developer_id=eq.${state.userId}&select=name,status,app_releases(version_name,status,auto_approved,policy_verdict,created_at)&order=created_at.desc",
-            )
+            val appRows = (account["apps"] as? JsonArray).orEmpty()
             myApps = appRows.map { row ->
                 val obj = row.jsonObject
                 val releases = (obj["app_releases"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -129,10 +126,7 @@ private fun SignedInAccount(state: AuthState.SignedIn, contentPadding: PaddingVa
             }
 
             if (role == "admin") {
-                val releaseRows = postgrest.select(
-                    "app_releases",
-                    "status=in.(scanned,approved)&select=id,version_name,status,policy_findings,apps(name,developers(name))&order=created_at.desc",
-                )
+                val releaseRows = (account["pending_releases"] as? JsonArray).orEmpty()
                 pending = releaseRows.map {
                     val obj = it.jsonObject
                     val app = obj["apps"].asObject()

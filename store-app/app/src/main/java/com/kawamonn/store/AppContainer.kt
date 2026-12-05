@@ -3,13 +3,11 @@ package com.kawamonn.store
 import android.app.Application
 import android.content.Context
 import com.kawamonn.store.auth.AuthRepository
-import com.kawamonn.store.auth.AuthState
 import com.kawamonn.store.auth.SharedPreferencesAuthSession
 import com.kawamonn.store.auth.SupabaseAuthApi
 import com.kawamonn.store.data.InstalledApps
 import com.kawamonn.store.data.api.AdminApi
 import com.kawamonn.store.data.api.HttpStoreApi
-import com.kawamonn.store.data.api.PostgrestApi
 import com.kawamonn.store.data.api.StoreApi
 import com.kawamonn.store.install.ApkDownloader
 import com.kawamonn.store.install.ApkInstaller
@@ -54,11 +52,6 @@ class AppContainer(private val app: Application) {
 
     private val authApi = SupabaseAuthApi(http, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
     val authRepository = AuthRepository(authApi, SharedPreferencesAuthSession(app), appScope)
-
-    /** マイページ用。Webの管理コンソールと同じテーブル・同じRLSでデータを読み書きする */
-    val postgrest = PostgrestApi(http, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY) {
-        (authRepository.state.value as? AuthState.SignedIn)?.accessToken
-    }
 
     /** マイページの管理者向けの欄(リリースの承認・却下、管理者専用アプリ)。Web の管理APIを管理者のトークンで呼ぶ */
     val adminApi = AdminApi(http, BuildConfig.STORE_WEB_BASE) { authRepository.ensureFreshToken() }

@@ -172,4 +172,38 @@ class HttpStoreApiTest {
         assertNull(e.status)
         assertTrue(e.message!!.contains("通信"))
     }
+
+    @Test
+    fun `マイページは GET me_account をログインのトークンで呼び、PostgREST と同じ形の JSON を返す`() = runBlocking {
+        val authed = HttpStoreApi(OkHttpClient(), server.url("/api/v1").toString()) { "tok-9" }
+        server.enqueue(
+            json(
+                """{"role":"admin","apps":[{"name":"ヨムメモ","status":"published","app_releases":[{"version_name":"1.0.9","status":"published","auto_approved":true,"policy_verdict":"pass","created_at":"2026-12-01T00:00:00+00:00"}]}],
+                   "pending_releases":[{"id":"r1","version_name":"1.1.0","status":"scanned","policy_findings":[],"apps":{"name":"ヨムメモ","developers":{"name":"T-tech"}}}]}""",
+            ),
+        )
+        val account = authed.myAccount()
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/me/account", request.url.encodedPath)
+        assertEquals("Bearer tok-9", request.headers["Authorization"])
+        assertEquals("\"admin\"", account["role"].toString())
+        assertEquals(1, (account["apps"] as kotlinx.serialization.json.JsonArray).size)
+        assertEquals(1, (account["pending_releases"] as kotlinx.serialization.json.JsonArray).size)
+    }
+
+    @Test
+    fun `マイページはログインしていなければ呼ばずに 401 の例外`() = runBlocking {
+        val e = assertThrows(ApiException::class.java) { runBlocking { api.myAccount() } }
+        assertEquals(401, e.status)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `マイページの 401 は応答の error を例外のメッセージにする`() = runBlocking {
+        val authed = HttpStoreApi(OkHttpClient(), server.url("/api/v1").toString()) { "expired" }
+        server.enqueue(json("""{"error":"ログインしてください"}""", 401))
+        val e = assertThrows(ApiException::class.java) { runBlocking { authed.myAccount() } }
+        assertEquals("ログインしてください", e.message)
+    }
 }

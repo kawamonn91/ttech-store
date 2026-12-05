@@ -35,6 +35,7 @@ private class FakeApi(private val items: List<IndexEntryDto>, private val fail: 
         return IndexDto(items)
     }
     override suspend fun downloadInfo(releaseId: String, deviceId: String): DownloadInfoDto = throw NotImplementedError()
+    override suspend fun myAccount(): kotlinx.serialization.json.JsonObject = throw NotImplementedError()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

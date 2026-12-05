@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,6 +25,12 @@ interface StoreApi {
     suspend fun app(slug: String): AppDetailDto
     suspend fun index(): IndexDto
     suspend fun downloadInfo(releaseId: String, deviceId: String): DownloadInfoDto
+
+    /**
+     * マイページの読み取り(GET /me/account。ログイン必須)。
+     * { role, apps, pending_releases } を、以前 PostgREST から読んでいたのと同じ形(snake_case)のまま返す。
+     */
+    suspend fun myAccount(): JsonObject
 }
 
 /**
@@ -63,6 +70,12 @@ class HttpStoreApi(
 
     override suspend fun downloadInfo(releaseId: String, deviceId: String): DownloadInfoDto =
         post("releases/$releaseId/download", json.encodeToString(DownloadRequestDto(deviceId)), authToken())
+
+    override suspend fun myAccount(): JsonObject {
+        val token = authToken() ?: throw ApiException("ログインしてください", 401)
+        val url = base.newBuilder().addPathSegments("me/account").build()
+        return execute(Request.Builder().url(url).get().header("Authorization", "Bearer $token").build())
+    }
 
     private suspend inline fun <reified T> get(path: String, vararg query: Pair<String, String?>): T {
         val url = base.newBuilder().addPathSegments(path).apply {
