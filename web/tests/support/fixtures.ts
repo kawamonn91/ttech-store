@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { authDriver, type Credentials } from "./auth-driver";
@@ -37,9 +37,30 @@ const PERSONAS: { key: PersonaKey; name: string }[] = [
   { key: "banned", name: "BAN済み" }, { key: "deletable", name: "削除用" },
 ];
 
-/** DB をまっさらにする(全マイグレーションと seed.sql を入れ直す) */
+/** DB をまっさらにする(全マイグレーションと seed.sql を入れ直す。DB のコンテナを作り直すので1分ほどかかる) */
 export function resetDatabase(): void {
   execFileSync("npx", ["supabase", "db", "reset", "--workdir", ".."], { cwd: webRoot, stdio: "pipe", shell: true });
+}
+
+/**
+ * テストの途中でデータだけを空に戻す(数秒)。スキーマとカテゴリ(seed.sql)はそのまま残し、
+ * 利用者(auth.users。profiles などは外部キーで一緒に消える)とアプリ・日記などの行を消す。
+ * keepUserIds の利用者は残す(TOTP つきの管理者。作り直すたびに TOTP を登録すると、コードの時間枠の待ちで遅くなるため)。
+ * スキーマの変更は扱わないので、テストの最初の1回は resetDatabase() を使う。
+ */
+export async function clearData(databaseUrl: string, keepUserIds: string[] = []): Promise<void> {
+  const db = new pg.Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    await db.query(`
+      truncate public.admin_audit_log, public.downloads, public.review_reports, public.reviews,
+               public.diary_reports, public.diary_entries, public.diary_friendships, public.diary_blocks,
+               public.app_releases, public.apps, public.developers restart identity cascade;
+    `);
+    await db.query(`delete from auth.users where not (id = any($1::uuid[]))`, [keepUserIds]);
+  } finally {
+    await db.end();
+  }
 }
 
 const hex = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -52,14 +73,34 @@ async function putFakeApk(bucket: string, key: string): Promise<number> {
   return body.length;
 }
 
-export async function setupFixtures(options: { reset?: boolean } = {}): Promise<Fixtures> {
+async function userExists(databaseUrl: string, id: string): Promise<boolean> {
+  const db = new pg.Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    return (await db.query(`select 1 from auth.users where id = $1`, [id])).rowCount === 1;
+  } finally {
+    await db.end();
+  }
+}
+
+/** full: マイグレーションから DB を作り直す(テストの最初の1回)。それ以外はデータだけを空にする */
+export async function setupFixtures(options: { full?: boolean } = {}): Promise<Fixtures> {
   const env = readLocalEnv();
   assertLocal(env);
-  if (options.reset !== false) resetDatabase();
+  // TOTP つきの管理者は、前のデータがあれば残して使い回す
+  let keep: Persona | null = null;
+  if (!options.full && existsSync(FIXTURES_FILE)) {
+    keep = (JSON.parse(readFileSync(FIXTURES_FILE, "utf8")) as Fixtures).personas.adminTotp ?? null;
+    // アカウント削除のテストで消えていたら、作り直す
+    if (keep && !(await userExists(env.DATABASE_URL, keep.id))) keep = null;
+  }
+  if (options.full) resetDatabase();
+  else await clearData(env.DATABASE_URL, keep ? [keep.id] : []);
 
   const driver = authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY });
   const personas = {} as Record<PersonaKey, Persona>;
   for (const p of PERSONAS) {
+    if (p.key === "adminTotp" && keep) { personas.adminTotp = keep; continue; }
     const c = { email: `${p.key.toLowerCase()}@example.test`, password: PASSWORD };
     personas[p.key] = { ...c, id: await driver.createUser({ ...c, displayName: p.name }) };
   }
@@ -80,7 +121,7 @@ export async function setupFixtures(options: { reset?: boolean } = {}): Promise<
         [dev.id, dev === P.dev1 ? "開発者1" : dev === P.dev2 ? "開発者2" : "T-tech", dev.email],
       );
     }
-    P.adminTotp.totpSecret = await driver.enrollTotp(P.adminTotp);
+    if (!P.adminTotp.totpSecret) P.adminTotp.totpSecret = await driver.enrollTotp(P.adminTotp);
 
     // アプリ
     const categoryId = (await q(`select id from public.categories order by sort_order limit 1`)).rows[0].id as number;

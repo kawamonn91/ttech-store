@@ -16,8 +16,11 @@ export function fixtures(): Fixtures {
 
 /** データを最初から作り直す(データを壊すテストの前に呼ぶ) */
 export async function resetFixtures(): Promise<Fixtures> {
+  const before = cached?.personas.adminTotp.id;
   cached = await setupFixtures();
-  sessions.clear();
+  if (cached.personas.adminTotp.id !== before) sessions.clear();
+  // TOTP つきの管理者は残して使い回すので、そのログイン状態も残す
+  for (const key of [...sessions.keys()]) if (!key.startsWith("adminTotp:")) sessions.delete(key);
   return cached;
 }
 
@@ -31,12 +34,15 @@ export async function credential(persona: PersonaKey, via: "bearer" | "cookie", 
   const fx = fixtures();
   if (persona === "banned") return via === "bearer" ? fx.bannedSession.bearer : fx.bannedSession.cookie;
   const key = `${persona}:${via}:${aal2}`;
-  const hit = sessions.get(key);
+  // 2段階認証を済ませると、同じ人のパスワードだけのセッション(aal1)は認証サーバーが無効にする。
+  // そのため TOTP つきの管理者の aal1 は覚えずに、毎回ログインし直す
+  const reusable = !(persona === "adminTotp" && !aal2);
+  const hit = reusable ? sessions.get(key) : undefined;
   if (hit) return hit;
   const driver = localAuthDriver();
   const p = fx.personas[persona];
   const value = via === "bearer" ? await driver.bearer(p, { aal2 }) : await driver.cookie(p, { aal2 });
-  sessions.set(key, value);
+  if (reusable) sessions.set(key, value);
   return value;
 }
 

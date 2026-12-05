@@ -1,0 +1,88 @@
+import type { Fixtures } from "../support/fixtures";
+
+/** 権限の表の人物。otherDev は dev1 のアプリに対して dev2 が呼ぶ */
+export const ROLES = ["anon", "user", "banned", "dev", "otherDev", "admin", "adminAal1", "adminAal2"] as const;
+export type Role = (typeof ROLES)[number];
+
+export interface MatrixRow {
+  key: string;                 // 期待値の表(authz-expected.ts)を引くための名前
+  route: string;               // "src/app/api" からのパス。例: "admin/apps/[id]/status"
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  via: "bearer" | "cookie";    // その API がどちらでログインを受け付けるか
+  path: (fx: Fixtures) => string;
+  body?: (fx: Fixtures) => unknown;
+  /** multipart で送る(開発者のアイコンの追加) */
+  form?: "icon";
+  destructive?: boolean;       // 呼ぶとデータが変わるなら true(前に resetFixtures する)
+  /** 人物ごとに作り直す(前の人物の呼び出しで、次の人物がログインできなくなる行。アカウント削除) */
+  resetEach?: boolean;
+  expect: Partial<Record<Role, number>>;
+}
+
+// 期待値は「今の実装の動き」を記録したもの(RECORD_MATRIX=1 で流して確かめ、authz-expected.ts に書いた)
+import { EXPECTED } from "./authz-expected";
+
+type Rest = Omit<MatrixRow, "key" | "route" | "method" | "via" | "expect">;
+
+function row(route: string, method: MatrixRow["method"], via: MatrixRow["via"], rest: Rest, variant = ""): MatrixRow {
+  const key = `${method} ${route} ${via}${variant ? ` ${variant}` : ""}`;
+  return { key, route, method, via, ...rest, expect: EXPECTED[key] ?? {} };
+}
+
+/** 管理 API は Cookie と Bearer の両方で受け付ける(requireAdmin)ので、2行ずつ作る */
+function adminRows(route: string, method: MatrixRow["method"], rest: Rest): MatrixRow[] {
+  return [row(route, method, "bearer", rest), row(route, method, "cookie", rest)];
+}
+
+export const MATRIX: MatrixRow[] = [
+  // ---------------------------------------------------------------- アカウント
+  row("account/delete", "POST", "cookie", { path: () => "/api/account/delete", destructive: true, resetEach: true }),
+
+  // ---------------------------------------------------------------- 管理
+  ...adminRows("admin/apps", "GET", { path: () => "/api/admin/apps" }),
+  ...adminRows("admin/apps/[id]/releases", "POST", { path: (fx) => `/api/admin/apps/${fx.apps.adminOnly.id}/releases`, body: () => ({ releaseNotes: "" }), destructive: true }),
+  ...adminRows("admin/apps/[id]/status", "POST", { path: (fx) => `/api/admin/apps/${fx.apps.dev2.id}/status`, body: () => ({ status: "suspended" }), destructive: true }),
+  ...adminRows("admin/audit", "GET", { path: () => "/api/admin/audit" }),
+  ...adminRows("admin/developers", "GET", { path: () => "/api/admin/developers" }),
+  ...adminRows("admin/developers/[userId]", "POST", { path: (fx) => `/api/admin/developers/${fx.personas.dev2.id}`, body: () => ({ status: "suspended" }), destructive: true }),
+  ...adminRows("admin/diary/entries", "GET", { path: () => "/api/admin/diary/entries" }),
+  ...adminRows("admin/diary/entries/[id]", "DELETE", { path: (fx) => `/api/admin/diary/entries/${fx.diary.user1PublicEntryId}`, destructive: true }),
+  ...adminRows("admin/overview", "GET", { path: () => "/api/admin/overview" }),
+  ...adminRows("admin/private-apps", "GET", { path: () => "/api/admin/private-apps" }),
+  ...adminRows("admin/private-apps/[releaseId]/download", "POST", { path: (fx) => `/api/admin/private-apps/${fx.apps.adminOnly.publishedReleaseId}/download` }),
+  ...adminRows("admin/releases", "GET", { path: () => "/api/admin/releases" }),
+  ...adminRows("admin/releases/[id]/decision", "POST", { path: (fx) => `/api/admin/releases/${fx.apps.published.pendingReleaseId}/decision`, body: () => ({ action: "reject" }), destructive: true }),
+  ...adminRows("admin/releases/[id]/uploaded", "POST", { path: (fx) => `/api/admin/releases/${fx.apps.published.pendingReleaseId}/uploaded`, destructive: true }),
+  ...adminRows("admin/reports", "GET", { path: () => "/api/admin/reports" }),
+  ...adminRows("admin/reports/[kind]/[id]", "POST", { path: (fx) => `/api/admin/reports/diary/${fx.reports.diaryReportId}`, body: () => ({ action: "dismiss" }), destructive: true }),
+  ...adminRows("admin/reviews/[id]", "POST", { path: (fx) => `/api/admin/reviews/${fx.reviewId}`, body: () => ({ status: "hidden" }), destructive: true }),
+  ...adminRows("admin/users", "GET", { path: () => "/api/admin/users" }),
+  ...adminRows("admin/users/[id]", "GET", { path: (fx) => `/api/admin/users/${fx.personas.user1.id}` }),
+  ...adminRows("admin/users/[id]/ban", "POST", { path: (fx) => `/api/admin/users/${fx.personas.user3.id}/ban`, body: () => ({ reason: "テスト" }), destructive: true }),
+  ...adminRows("admin/users/[id]/unban", "POST", { path: (fx) => `/api/admin/users/${fx.personas.banned.id}/unban`, destructive: true }),
+
+  // ---------------------------------------------------------------- 開発者(Cookie のみ)
+  row("developer/apps", "POST", "cookie", { path: () => "/api/developer/apps", body: () => ({ packageName: "test.matrix.newapp", name: "表のアプリ" }), destructive: true }),
+  row("developer/apps/[id]", "PATCH", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}`, body: () => ({ name: "名前を変えた" }), destructive: true }),
+  row("developer/apps/[id]/media", "POST", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/media`, form: "icon", destructive: true }),
+  row("developer/apps/[id]/media", "DELETE", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/media`, body: (fx) => ({ path: `${fx.apps.published.id}/screenshot-1.png` }), destructive: true }),
+  row("developer/apps/[id]/releases", "POST", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/releases`, body: () => ({ releaseNotes: "" }), destructive: true }),
+  row("developer/apps/[id]/visibility", "POST", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/visibility`, body: () => ({ visible: false }), destructive: true }),
+  row("developer/register", "POST", "cookie", { path: () => "/api/developer/register", body: () => ({ name: "表の開発者", acceptTerms: true }), destructive: true }),
+  row("developer/releases/[id]/uploaded", "POST", "cookie", { path: (fx) => `/api/developer/releases/${fx.apps.published.pendingReleaseId}/uploaded`, destructive: true }),
+
+  // ---------------------------------------------------------------- 内部(署名つきの呼び出しは flows/internal.test.ts)
+  row("internal/notify", "POST", "bearer", { path: () => "/api/internal/notify", body: (fx) => ({ kind: "diary_report", id: fx.reports.diaryReportId }) }),
+  row("internal/releases/[id]/scan", "POST", "bearer", { path: (fx) => `/api/internal/releases/${fx.apps.published.pendingReleaseId}/scan`, body: () => ({}) }),
+
+  // ---------------------------------------------------------------- 公開
+  row("v1/apps", "GET", "bearer", { path: () => "/api/v1/apps" }),
+  row("v1/apps/[slug]", "GET", "bearer", { path: () => "/api/v1/apps/fx-published" }),
+  row("v1/apps/[slug]", "GET", "bearer", { path: () => "/api/v1/apps/fx-draft" }, "draft"),
+  row("v1/categories", "GET", "bearer", { path: () => "/api/v1/categories" }),
+  row("v1/home", "GET", "bearer", { path: () => "/api/v1/home" }),
+  row("v1/index", "GET", "bearer", { path: () => "/api/v1/index" }),
+  row("v1/releases/[id]/download", "POST", "bearer", { path: (fx) => `/api/v1/releases/${fx.apps.published.publishedReleaseId}/download`, body: () => ({ deviceId: "matrix-device-0001" }) }),
+  row("v1/releases/[id]/download", "POST", "bearer", { path: (fx) => `/api/v1/releases/${fx.apps.adminOnly.publishedReleaseId}/download`, body: () => ({ deviceId: "matrix-device-0001" }) }, "adminOnly"),
+];
+

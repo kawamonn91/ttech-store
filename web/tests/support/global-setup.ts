@@ -25,7 +25,7 @@ export default async function setup(): Promise<() => Promise<void>> {
   const local = readLocalEnv();
   assertLocal(local);
   const r2 = await startFakeR2(59000);
-  await setupFixtures();
+  await setupFixtures({ full: true });
 
   const childEnv = { ...process.env, ...local, NODE_ENV: "production" } as NodeJS.ProcessEnv;
   if (process.env.SKIP_BUILD !== "1") {
