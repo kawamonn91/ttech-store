@@ -1,0 +1,700 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`応答の形(公開) > /api/v1/apps 1`] = `
+{
+  "items": [
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-dev2",
+      "packageName": "test.fixture.fx_dev2",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "shortDesc": "fx-dev2 の説明",
+      "slug": "fx-dev2",
+    },
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-published",
+      "packageName": "test.fixture.fx_published",
+      "ratingAvg": 4,
+      "ratingCount": 1,
+      "shortDesc": "fx-published の説明",
+      "slug": "fx-published",
+    },
+  ],
+  "total": 2,
+}
+`;
+
+exports[`応答の形(公開) > /api/v1/apps/fx-published 1`] = `
+{
+  "category": {
+    "name": "仕事効率化",
+    "slug": "productivity",
+  },
+  "description": "fx-published の詳しい説明",
+  "developerName": "開発者1",
+  "downloadCount": 0,
+  "iconUrl": null,
+  "id": "<uuid>",
+  "latest": {
+    "apkSize": 90,
+    "minSdk": 26,
+    "permissions": [],
+    "publishedAt": "<ts:+00:00>",
+    "releaseId": "<uuid>",
+    "releaseNotes": "最初の版",
+    "versionCode": 1,
+    "versionName": "1.0.0",
+  },
+  "name": "アプリ fx-published",
+  "packageName": "test.fixture.fx_published",
+  "ratingAvg": 4,
+  "ratingCount": 1,
+  "screenshots": [],
+  "shortDesc": "fx-published の説明",
+  "slug": "fx-published",
+}
+`;
+
+exports[`応答の形(公開) > /api/v1/categories 1`] = `
+{
+  "items": [
+    {
+      "name": "仕事効率化",
+      "slug": "productivity",
+    },
+    {
+      "name": "健康・ライフログ",
+      "slug": "health",
+    },
+    {
+      "name": "家計・お金",
+      "slug": "finance",
+    },
+    {
+      "name": "学習・スキル",
+      "slug": "education",
+    },
+    {
+      "name": "子育て・家族",
+      "slug": "family",
+    },
+    {
+      "name": "趣味・ホビー",
+      "slug": "hobby",
+    },
+    {
+      "name": "ツール",
+      "slug": "tools",
+    },
+    {
+      "name": "ビジネス",
+      "slug": "business",
+    },
+    {
+      "name": "エンタメ",
+      "slug": "entertainment",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(公開) > /api/v1/home 1`] = `
+{
+  "featured": [],
+  "newest": [
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-dev2",
+      "packageName": "test.fixture.fx_dev2",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "shortDesc": "fx-dev2 の説明",
+      "slug": "fx-dev2",
+    },
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-published",
+      "packageName": "test.fixture.fx_published",
+      "ratingAvg": 4,
+      "ratingCount": 1,
+      "shortDesc": "fx-published の説明",
+      "slug": "fx-published",
+    },
+  ],
+  "popular": [
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-dev2",
+      "packageName": "test.fixture.fx_dev2",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "shortDesc": "fx-dev2 の説明",
+      "slug": "fx-dev2",
+    },
+    {
+      "category": {
+        "name": "仕事効率化",
+        "slug": "productivity",
+      },
+      "downloadCount": 0,
+      "iconUrl": null,
+      "id": "<uuid>",
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-published",
+      "packageName": "test.fixture.fx_published",
+      "ratingAvg": 4,
+      "ratingCount": 1,
+      "shortDesc": "fx-published の説明",
+      "slug": "fx-published",
+    },
+  ],
+  "total": 2,
+}
+`;
+
+exports[`応答の形(公開) > /api/v1/index 1`] = `
+{
+  "items": [
+    {
+      "iconUrl": null,
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-dev2",
+      "packageName": "test.fixture.fx_dev2",
+      "slug": "fx-dev2",
+    },
+    {
+      "iconUrl": null,
+      "latest": {
+        "apkSize": 90,
+        "minSdk": 26,
+        "permissions": [],
+        "publishedAt": "<ts:+00:00>",
+        "releaseId": "<uuid>",
+        "releaseNotes": "最初の版",
+        "versionCode": 1,
+        "versionName": "1.0.0",
+      },
+      "name": "アプリ fx-published",
+      "packageName": "test.fixture.fx_published",
+      "slug": "fx-published",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/apps 1`] = `
+{
+  "items": [
+    {
+      "adminOnly": false,
+      "downloadCount": 0,
+      "id": "<uuid>",
+      "latestVersion": "1.0.0",
+      "name": "アプリ fx-dev2",
+      "packageName": "test.fixture.fx_dev2",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "slug": "fx-dev2",
+      "status": "published",
+    },
+    {
+      "adminOnly": true,
+      "downloadCount": 0,
+      "id": "<uuid>",
+      "latestVersion": "1.0.0",
+      "name": "アプリ fx-admin-only",
+      "packageName": "test.fixture.fx_admin_only",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "slug": "fx-admin-only",
+      "status": "published",
+    },
+    {
+      "adminOnly": false,
+      "downloadCount": 0,
+      "id": "<uuid>",
+      "latestVersion": null,
+      "name": "アプリ fx-suspended",
+      "packageName": "test.fixture.fx_suspended",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "slug": "fx-suspended",
+      "status": "suspended",
+    },
+    {
+      "adminOnly": false,
+      "downloadCount": 0,
+      "id": "<uuid>",
+      "latestVersion": null,
+      "name": "アプリ fx-draft",
+      "packageName": "test.fixture.fx_draft",
+      "ratingAvg": 0,
+      "ratingCount": 0,
+      "slug": "fx-draft",
+      "status": "draft",
+    },
+    {
+      "adminOnly": false,
+      "downloadCount": 0,
+      "id": "<uuid>",
+      "latestVersion": "1.0.0",
+      "name": "アプリ fx-published",
+      "packageName": "test.fixture.fx_published",
+      "ratingAvg": 4,
+      "ratingCount": 1,
+      "slug": "fx-published",
+      "status": "published",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/audit 1`] = `
+{
+  "items": [],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/developers 1`] = `
+{
+  "items": [
+    {
+      "contactEmail": "admin@example.test",
+      "createdAt": "<ts:+00:00>",
+      "name": "T-tech",
+      "status": "approved",
+      "userId": "<uuid>",
+      "website": null,
+    },
+    {
+      "contactEmail": "dev2@example.test",
+      "createdAt": "<ts:+00:00>",
+      "name": "開発者2",
+      "status": "approved",
+      "userId": "<uuid>",
+      "website": null,
+    },
+    {
+      "contactEmail": "dev1@example.test",
+      "createdAt": "<ts:+00:00>",
+      "name": "開発者1",
+      "status": "approved",
+      "userId": "<uuid>",
+      "website": null,
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/diary/entries 1`] = `
+{
+  "items": [
+    {
+      "body": "fixture の公開投稿",
+      "createdAt": "<ts:+00:00>",
+      "id": "<uuid>",
+      "photoUrl": null,
+      "userId": "<uuid>",
+      "userName": "ユーザー1",
+      "visibility": "public",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/overview 1`] = `
+{
+  "apps": {
+    "published": 2,
+  },
+  "developers": {
+    "pending": 0,
+  },
+  "diary": {
+    "entries": 1,
+    "openReports": 1,
+  },
+  "downloads": {
+    "last7d": 0,
+    "total": 0,
+  },
+  "releases": {
+    "pendingApproval": 1,
+  },
+  "reviews": {
+    "openReports": 0,
+  },
+  "users": {
+    "banned": 1,
+    "new7d": 11,
+    "total": 11,
+  },
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/private-apps 1`] = `
+{
+  "items": [
+    {
+      "apkSize": 90,
+      "appId": "<uuid>",
+      "name": "アプリ fx-admin-only",
+      "packageName": "test.fixture.fx_admin_only",
+      "releaseId": "<uuid>",
+      "slug": "fx-admin-only",
+      "versionCode": 1,
+      "versionName": "1.0.0",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/releases 1`] = `
+{
+  "items": [
+    {
+      "app": {
+        "id": "<uuid>",
+        "name": "アプリ fx-published",
+        "slug": "fx-published",
+      },
+      "id": "<uuid>",
+      "policyFindings": [],
+      "policyVerdict": "needs_review",
+      "status": "scanned",
+      "versionName": "1.1.0",
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/reports 1`] = `
+{
+  "items": [
+    {
+      "body": "fixture の公開投稿",
+      "contentId": "<uuid>",
+      "contentLabel": "ひとこと日記の投稿",
+      "createdAt": "<ts:+00:00>",
+      "detail": null,
+      "id": "<uuid>",
+      "kind": "diary",
+      "reason": "spam",
+      "reporter": {
+        "id": "<uuid>",
+        "name": "ユーザー2",
+      },
+      "status": "open",
+      "target": {
+        "name": "ユーザー1",
+        "userId": "<uuid>",
+      },
+    },
+  ],
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/users 1`] = `
+{
+  "items": [
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "削除用",
+      "email": "deletable@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": "fixture",
+      "bannedAt": "<ts:+00:00>",
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "BAN済み",
+      "email": "banned@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": "<ts:+00:00>",
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "管理者",
+      "email": "admin@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": "<ts:+00:00>",
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "admin",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "開発者2",
+      "email": "dev2@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "開発者1",
+      "email": "dev1@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "ユーザー5",
+      "email": "user5@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "ユーザー4",
+      "email": "user4@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "ユーザー3",
+      "email": "user3@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "ユーザー2",
+      "email": "user2@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 1,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 1,
+      "displayName": "ユーザー1",
+      "email": "user1@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": null,
+      "provider": "email",
+      "reportsAgainst": 1,
+      "reviewCount": 0,
+      "role": "user",
+    },
+    {
+      "banReason": null,
+      "bannedAt": null,
+      "createdAt": "<ts:+00:00>",
+      "diaryCount": 0,
+      "displayName": "管理者(TOTP)",
+      "email": "admintotp@example.test",
+      "id": "<uuid>",
+      "lastSignInAt": "<ts:+00:00>",
+      "provider": "email",
+      "reportsAgainst": 0,
+      "reviewCount": 0,
+      "role": "admin",
+    },
+  ],
+  "total": 11,
+}
+`;
+
+exports[`応答の形(管理) > /api/admin/users/[id] 1`] = `
+{
+  "banReason": null,
+  "bannedAt": null,
+  "counts": {
+    "diaryEntries": 1,
+    "downloads": 0,
+    "reportsAgainst": 1,
+    "reportsFiled": 0,
+    "reviews": 0,
+  },
+  "createdAt": "<ts:+00:00>",
+  "developer": null,
+  "displayName": "ユーザー1",
+  "email": "user1@example.test",
+  "emailConfirmed": true,
+  "id": "<uuid>",
+  "lastSignInAt": null,
+  "provider": "email",
+  "recentEntries": [
+    {
+      "body": "fixture の公開投稿",
+      "createdAt": "<ts:+00:00>",
+      "hasPhoto": false,
+      "id": "<uuid>",
+      "visibility": "public",
+    },
+  ],
+  "recentReviews": [],
+  "reportsAgainst": [
+    {
+      "createdAt": "<ts:+00:00>",
+      "detail": null,
+      "entryBody": "fixture の公開投稿",
+      "id": "<uuid>",
+      "reason": "spam",
+      "status": "open",
+    },
+  ],
+  "role": "user",
+}
+`;
