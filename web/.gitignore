@@ -46,3 +46,4 @@ next-env.d.ts
 /CLAUDE.md
 /tests/.fixtures.json
 /tests/.server.log
+/tests/.matrix-recorded.json

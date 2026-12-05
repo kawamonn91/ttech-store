@@ -26,6 +26,7 @@ export interface Fixtures {
   apps: { published: FixtureApp; draft: FixtureApp; suspended: FixtureApp; adminOnly: FixtureApp; dev2: FixtureApp };
   diary: { user1PublicEntryId: string; user1User2FriendshipId: string };
   reports: { diaryReportId: string };
+  reviewId: string;
 }
 
 const PERSONAS: { key: PersonaKey; name: string }[] = [
@@ -139,6 +140,12 @@ export async function setupFixtures(options: { reset?: boolean } = {}): Promise<
       [P.user2.id, entryId, P.user1.id],
     )).rows[0].id as string;
 
+    // レビュー: user2 が fx-published に付けたもの
+    const reviewId = (await q(
+      `insert into public.reviews (app_id, user_id, rating, body, version_code) values ($1, $2, 4, 'fixture のレビュー', 1) returning id`,
+      [apps.published.id, P.user2.id],
+    )).rows[0].id as string;
+
     // BAN: ログインしてから(今持っているトークンでの動きを確かめるため)、Web と同じ2つを行う
     const bannedSession = { bearer: await driver.bearer(P.banned), cookie: await driver.cookie(P.banned) };
     await q(`update public.profiles set banned_at = now(), ban_reason = 'fixture' where id = $1`, [P.banned.id]);
@@ -153,6 +160,7 @@ export async function setupFixtures(options: { reset?: boolean } = {}): Promise<
       personas, bannedSession, categoryId, apps,
       diary: { user1PublicEntryId: entryId, user1User2FriendshipId: friendshipId },
       reports: { diaryReportId: reportId },
+      reviewId,
     };
     writeFileSync(FIXTURES_FILE, JSON.stringify(fixtures, null, 2));
     return fixtures;
