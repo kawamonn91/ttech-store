@@ -16,6 +16,10 @@
 // 判定ロジックは web/src/lib/scan.ts の decideScan と同じ内容をここでも直接実行する
 // (TypeScript側から直接importできないための重複。ロジックを変えたら両方直すこと。
 //  対応するテストは web/src/lib/scan.test.ts と、このファイル用の scripts/publish-app.test.mjs)。
+//
+// DB には DATABASE_URL で直接つなぐ(scripts/lib/db.mjs)。APK は R2、画像などは Storage。
+// 本番に公開するとき: Import-Module web\scripts\ops\ops.psm1; Start-DbTunnel を先に実行し、
+//   $env:TTECH_ENV_FILE = ".env.prod.local" で実行する(DATABASE_URL はトンネルの 127.0.0.1:54329 を向く)
 
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -24,7 +28,8 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "../../workers/scan/inspect.mjs";
 import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
 import { R2 } from "./lib/r2.mjs";
-import { SupabaseAdmin } from "./lib/supabase-admin.mjs";
+import { closeDb, withService } from "./lib/db.mjs";
+import { appByPackage, categoryIdBySlug, ensureDeveloper, insertRow, updateRow } from "./lib/store-db.mjs";
 
 /**
  * よくある語だけのセグメントは避け、パッケージ名から「そのアプリらしい」部分をスラッグ案として拾う
@@ -87,7 +92,6 @@ async function main() {
   if (!existsSync(apkPath)) throw new Error(`APKが見つかりません: ${apkPath}`);
   if (!apkPath.toLowerCase().endsWith(".apk")) throw new Error("APKファイル(.apk)を指定してください(AABは配布できません)");
 
-  const db = SupabaseAdmin.fromEnv();
   const r2 = new R2(process.env);
   const adminUserId = need(process.env, "ADMIN_USER_ID");
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://store.kawamonn.com";
@@ -101,17 +105,14 @@ async function main() {
   console.log(`  package=${result.packageName} version=${result.versionName} (${result.versionCode}) size=${(statSync(apkPath).size / 1024 / 1024).toFixed(1)}MB`);
 
   // アプリの検索/登録
-  let [app] = await db.select("apps", `package_name=eq.${encodeURIComponent(result.packageName)}&select=id,slug,package_name,status,signing_cert_sha256`);
+  let app = await withService((c) => appByPackage(c, result.packageName));
   if (!app) {
     if (!args.name) throw new Error(`パッケージ ${result.packageName} は未登録です。新規登録には --name が必要です`);
-    await ensureDeveloper(db, adminUserId);
     const slug = args.slug || suggestSlug(result.packageName);
-    let categoryId;
-    if (args.category) {
-      const [cat] = await db.select("categories", `slug=eq.${encodeURIComponent(args.category)}&select=id`);
-      categoryId = cat?.id;
-    }
-    [app] = await db.insert("apps", {
+    app = await withService(async (c) => {
+      await ensureDeveloper(c, adminUserId);
+      const categoryId = args.category ? await categoryIdBySlug(c, args.category) : undefined;
+      return insertRow(c, "apps", {
       slug,
       package_name: result.packageName,
       developer_id: adminUserId,
@@ -122,6 +123,7 @@ async function main() {
       status: "draft",
       // 管理者専用は、最初の登録の時点から公開カタログに出ない状態で作る(後から切り替えると、一瞬公開される)
       ...(args["admin-only"] ? { admin_only: true } : {}),
+      });
     });
     console.log(`  新規アプリを登録しました: slug=${app.slug}`);
   } else {
@@ -131,13 +133,13 @@ async function main() {
   // リリース作成 + アップロード
   const releaseId = randomUUID();
   const apkKey = `apk/${app.id}/${releaseId}.apk`;
-  await db.insert("app_releases", { id: releaseId, app_id: app.id, apk_key: apkKey, release_notes: args.notes ?? "", status: "uploaded" });
+  await withService((c) => insertRow(c, "app_releases", { id: releaseId, app_id: app.id, apk_key: apkKey, release_notes: args.notes ?? "", status: "uploaded" }));
   console.log("  R2へアップロード中…");
   await r2.put(apkKey, readFileSync(apkPath));
 
   // 検査結果の反映(GitHub Actions を経由せず、その場で判定する)
   const decision = decideScan(result, app);
-  await db.update("app_releases", `id=eq.${releaseId}`, { ...decision.columns, status: decision.status });
+  await withService((c) => updateRow(c, "app_releases", { id: releaseId }, { ...decision.columns, status: decision.status }));
 
   if (decision.status === "rejected") {
     console.error(`却下されました: ${decision.reason}`);
@@ -151,25 +153,21 @@ async function main() {
     return;
   }
 
-  await db.update("app_releases", `id=eq.${releaseId}`, { status: "published", reviewed_by: adminUserId }).catch((e) => {
+  await withService((c) => updateRow(c, "app_releases", { id: releaseId }, { status: "published", reviewed_by: adminUserId })).catch((e) => {
     throw new Error(`公開に失敗しました(署名鍵の不一致など): ${e.message}`);
   });
   if (app.status !== "published") {
-    await db.update("apps", `id=eq.${app.id}`, { status: "published" });
+    await withService((c) => updateRow(c, "apps", { id: app.id }, { status: "published" }));
   }
   console.log(`公開しました: ${siteUrl}/apps/${app.slug}`);
 }
 
-async function ensureDeveloper(db, userId) {
-  const [existing] = await db.select("developers", `user_id=eq.${userId}&select=user_id`);
-  if (existing) return;
-  await db.insert("developers", { user_id: userId, name: "T-tech", contact_email: "", status: "approved", verified_at: new Date().toISOString() });
-}
-
 // テストから import できるよう、直接実行されたときだけ main を走らせる
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((e) => {
-    console.error(e.message || e);
-    process.exit(1);
-  });
+  main()
+    .catch((e) => {
+      console.error(e.message || e);
+      process.exitCode = 1;
+    })
+    .finally(closeDb);
 }

@@ -9,6 +9,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
+import { closeDb, withService } from "./lib/db.mjs";
+import { appBySlug, updateRow } from "./lib/store-db.mjs";
 import { SupabaseAdmin } from "./lib/supabase-admin.mjs";
 
 const MAX_SCREENSHOTS = 8; // web/src/lib/app-rules.ts の DEVELOPER_LIMITS.maxScreenshots と同じ
@@ -19,24 +21,26 @@ async function main() {
   const slug = need(args, "slug");
   const imagePath = need(args, "image");
 
-  const db = SupabaseAdmin.fromEnv();
-  const app = await db.appBySlug(slug, "id,name,screenshots");
+  const storage = SupabaseAdmin.fromEnv();
+  const app = await withService((c) => appBySlug(c, slug, ["id", "name", "screenshots"]));
 
   const objectPath = `${app.id}/screenshot-${Date.now()}.png`;
-  await db.upload("app-media", objectPath, readFileSync(path.resolve(imagePath)), "image/png");
+  await storage.upload("app-media", objectPath, readFileSync(path.resolve(imagePath)), "image/png");
 
   const existing = app.screenshots ?? [];
   const shots = [...(args.reset ? [] : existing), objectPath].slice(0, MAX_SCREENSHOTS);
-  await db.update("apps", `id=eq.${app.id}`, { screenshots: shots });
+  await withService((c) => updateRow(c, "apps", { id: app.id }, { screenshots: shots }));
   if (args.reset && existing.length > 0) {
-    await db.remove("app-media", existing);
+    await storage.remove("app-media", existing);
     console.log(`前のスクリーンショットを ${existing.length} 枚消しました`);
   }
 
   console.log(`スクリーンショットを追加しました: ${app.name} -> ${objectPath} (${shots.length}枚目)`);
 }
 
-main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+main()
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  })
+  .finally(closeDb);

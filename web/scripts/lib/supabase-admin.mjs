@@ -1,5 +1,5 @@
-// CLIスクリプトから Supabase の REST API(テーブル・Storage)を service_role で使う。
-// supabase-js を増やさず、必要な操作だけを fetch で呼ぶ。
+// CLIスクリプトから Supabase の Storage を service_role で使う(表の読み書きは scripts/lib/db.mjs で DB に直接つなぐ)。
+// supabase-js を増やさず、必要な操作だけを fetch で呼ぶ。Storage はフェーズ2 で置き換える。
 
 import { LEGACY_SUPABASE_HOST, need } from "./cli-env.mjs";
 
@@ -36,27 +36,6 @@ export class SupabaseAdmin {
     return text ? JSON.parse(text) : null;
   }
 
-  /** query は PostgREST の形(例: `slug=eq.xxx&select=id,name`)。値は呼び出し側で encodeURIComponent すること */
-  select(table, query) {
-    return this.request(`/rest/v1/${table}?${query}`);
-  }
-
-  insert(table, row) {
-    return this.request(`/rest/v1/${table}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify(row),
-    });
-  }
-
-  update(table, query, patch) {
-    return this.request(`/rest/v1/${table}?${query}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
-      body: JSON.stringify(patch),
-    });
-  }
-
   /** Storage にファイルを置く(同じパスがあれば上書き) */
   upload(bucket, objectPath, body, contentType) {
     return this.request(`/storage/v1/object/${bucket}/${objectPath}`, {
@@ -73,12 +52,5 @@ export class SupabaseAdmin {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prefixes: objectPaths }),
     });
-  }
-
-  /** URL用の名前(slug)でアプリを1件引く。無ければ例外 */
-  async appBySlug(slug, columns = "id,name") {
-    const [app] = await this.select("apps", `slug=eq.${encodeURIComponent(slug)}&select=${columns}`);
-    if (!app) throw new Error(`アプリが見つかりません: slug=${slug}`);
-    return app;
   }
 }

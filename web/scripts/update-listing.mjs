@@ -8,7 +8,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
-import { SupabaseAdmin } from "./lib/supabase-admin.mjs";
+import { closeDb, withService } from "./lib/db.mjs";
+import { appBySlug, updateRow } from "./lib/store-db.mjs";
 
 async function main() {
   loadEnvLocal();
@@ -22,14 +23,18 @@ async function main() {
   }
   if (Object.keys(patch).length === 0) throw new Error("--short-desc か --description-file を指定してください");
 
-  const db = SupabaseAdmin.fromEnv();
-  const app = await db.appBySlug(slug);
-  await db.update("apps", `id=eq.${app.id}`, patch);
+  const app = await withService(async (c) => {
+    const found = await appBySlug(c, slug);
+    await updateRow(c, "apps", { id: found.id }, patch);
+    return found;
+  });
 
   console.log(`掲載文を更新しました: ${app.name} (${Object.keys(patch).join(", ")})`);
 }
 
-main().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+main()
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  })
+  .finally(closeDb);
