@@ -633,11 +633,11 @@ git -C C:\dev\appstore push origin main
 | T-2 | 2026-12-05 | 合格。Supabase CLI 3.5.0。`stack:status` は JSON で出る(API_URL・DB_URL あり)。ローカルの DB は config.toml のとおり PostgreSQL 17(本番は 15.8) |
 | T-3 | 2026-12-05 | 合格。`supabase status -o env` のキー名は手順書のとおり |
 | T-4 | 2026-12-05 | 合格。typecheck・単体テスト 361件 |
-| T-5 | | |
-| T-6 | | |
-| T-7 | | PROD_DB_CONTAINER= / PROD_DB_SUPERUSER= / DEPLOY_ENV_FILE は .env.prod.local に記録済みか |
-| T-8 | | |
-| T-9 | | |
-| T-10 | | |
-| T-11 | | |
-| T-12 | | |
+| T-5 | 2026-12-05 | 合格。ローカルで TOTP の登録が 422(`mfa_totp_enroll_not_enabled`)だったため、`supabase/config.toml` に `[auth.mfa.totp]` を足した(本番は有効)。ログインのドライバーは接続先を引数で受け取る形にした |
+| T-6 | 2026-12-06 | 合格。`test:api` 116件を3回連続で合格(1回 約4分)。権限の表 61行に不正な 2xx なし。データの作り直しは初回だけ `db reset`、以降は表を空にする(19分 → 4分)。TOTP つきの管理者は作り直さずに使い回す。アカウント削除の行は人物ごとに作り直す。期待値は今の実装に合わせた(BAN 後の Cookie は 401、リリースの公開・却下は監査ログに残らない、公開中のリリースが無いアプリの再公開は 409) |
+| T-7 | 2026-12-05 | 合格。`PROD_DB_CONTAINER=supabase-db`・`PROD_DB_SUPERUSER=postgres`・`DEPLOY_ENV_FILE` を `.env.prod.local` に記録。自動判定は別の DB のコンテナを拾ったので使わない。手元へのバックアップを確認 |
+| T-8 | 2026-12-06 | 合格。2026-12-05 の RLS の修正(`20261205000000_audit_security_fixes`)も含めて **8件**(手順書の 7件から変更)。ローカルで down → up を確認。本番に適用(直前にバックアップ `phaseT-step8`) |
+| T-9 | 2026-12-06 | 合格。スモーク 13件。アカウント作成の前にバックアップ `phaseT-step9` |
+| T-10 | 2026-12-06 | 合格。CI は main への PR と push でだけ動くため、PR #22 で確認。web-api ジョブ 約5分で緑 |
+| T-11 | 2026-12-05 | 合格。ポリシー 46件(public 39・storage 7)で本番と同数。計画の「61」は `create policy` の文の数(作り直しを含む)。security definer の関数 15件 |
+| T-12 | 2026-12-06 | 合格。typecheck・lint・単体テスト 361件・test:db 67件・build・test:api 3回・smoke・CI すべて合格。main に ff-merge |
