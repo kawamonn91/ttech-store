@@ -1,3 +1,4 @@
+import { asService } from "@/lib/db";
 import { internalError, jsonError, jsonOk } from "@/lib/http";
 import { sessionClient, serviceClient } from "@/lib/supabase";
 
@@ -12,11 +13,12 @@ export async function POST() {
   if (!user) return jsonError("ログインしてください", 401);
 
   try {
-    const svc = serviceClient();
-    const { count } = await svc.from("apps").select("id", { count: "exact", head: true }).eq("developer_id", user.id);
-    if (count) return jsonError("作成したアプリが残っています。先にアプリを削除するか運営にご相談ください", 409);
+    const { count } = await asService((trx) =>
+      trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("developer_id", "=", user.id).executeTakeFirstOrThrow(),
+    );
+    if (Number(count)) return jsonError("作成したアプリが残っています。先にアプリを削除するか運営にご相談ください", 409);
 
-    const { error } = await svc.auth.admin.deleteUser(user.id);
+    const { error } = await serviceClient().auth.admin.deleteUser(user.id);
     if (error) throw error;
     return jsonOk({ ok: true });
   } catch (e) {

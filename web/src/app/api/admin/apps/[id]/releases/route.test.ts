@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { fakeSupabase } from "@/lib/testing/fake-supabase";
+import { useFakeDb } from "@/lib/testing/fake-db";
 
 let auth: unknown;
-let fake: ReturnType<typeof fakeSupabase>;
+let fake: ReturnType<typeof useFakeDb>;
 
 const presignUpload = vi.hoisted(() => vi.fn(async (k: string) => `https://r2.example/${k}?sig=1`));
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
-vi.mock("@/lib/supabase", () => ({ serviceClient: () => fake.client }));
+vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
 vi.mock("@/lib/r2", async (orig) => ({ ...(await orig<typeof import("@/lib/r2")>()), presignUpload }));
 
 import { POST } from "./route";
@@ -21,7 +21,7 @@ const call = (body: unknown, id = APP_ID) =>
 
 beforeEach(() => {
   auth = { admin: { id: "admin-1", email: "a@example.com" } };
-  fake = fakeSupabase({ results: { "apps.select": { data: { id: APP_ID } } } });
+  fake = useFakeDb({ results: { "apps.select": { id: APP_ID } } });
   presignUpload.mockClear();
 });
 

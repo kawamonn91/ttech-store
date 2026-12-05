@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { isUuid } from "@/lib/db";
+import { asService, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
-import { serviceClient } from "@/lib/supabase";
 
 const Body = z.object({ releaseNotes: z.string().max(4000).default("") });
 const MAX_APK_BYTES = DEVELOPER_LIMITS.maxApkBytes;
@@ -21,20 +20,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const supabase = serviceClient();
-    const { data: app } = await supabase.from("apps").select("id").eq("id", appId).maybeSingle();
-    if (!app) return jsonError("アプリが見つかりません", 404);
-
     const releaseId = crypto.randomUUID();
     const key = uploadKey(appId, releaseId);
-    const { error } = await supabase.from("app_releases").insert({
-      id: releaseId,
-      app_id: appId,
-      apk_key: key,
-      release_notes: body.data.releaseNotes,
-      status: "uploaded",
+    const found = await asService(async (trx) => {
+      const app = await trx.selectFrom("apps").select("id").where("id", "=", appId).executeTakeFirst();
+      if (!app) return false;
+      await trx
+        .insertInto("app_releases")
+        .values({ id: releaseId, app_id: appId, apk_key: key, release_notes: body.data.releaseNotes, status: "uploaded" })
+        .execute();
+      return true;
     });
-    if (error) throw error;
+    if (!found) return jsonError("アプリが見つかりません", 404);
 
     return jsonOk({
       releaseId,

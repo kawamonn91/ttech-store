@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
-import { first, isUuid } from "@/lib/db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asService, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
-import { serviceClient } from "@/lib/supabase";
 
 const Body = z.object({ action: z.enum(["publish", "reject", "unpublish"]) });
 
@@ -20,12 +20,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const supabase = serviceClient();
-    const { data: release } = await supabase.from("app_releases").select("id, status, app_id, apps(status)").eq("id", id).maybeSingle();
+    const release = await asService((trx) =>
+      trx
+        .selectFrom("app_releases")
+        .select((eb) => [
+          "app_releases.id",
+          "app_releases.status",
+          "app_releases.app_id",
+          jsonObjectFrom(eb.selectFrom("apps").select("apps.status").whereRef("apps.id", "=", "app_releases.app_id")).as("apps"),
+        ])
+        .where("app_releases.id", "=", id)
+        .executeTakeFirst(),
+    );
     if (!release) return jsonError("リリースが見つかりません", 404);
 
     const { action } = body.data;
-    let update: Record<string, unknown>;
+    let update: { status: "published" | "rejected" | "approved"; reviewed_by?: string };
     if (action === "publish") {
       if (!["scanned", "approved"].includes(release.status)) {
         return jsonError("検査が完了したリリースだけ公開できます", 409);
@@ -39,18 +49,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       update = { status: "approved" };
     }
 
-    const { error } = await supabase.from("app_releases").update(update).eq("id", id);
-    if (error) {
+    try {
+      await asService((trx) => trx.updateTable("app_releases").set(update).where("id", "=", id).execute());
+    } catch (error) {
       // トリガーの例外(署名鍵不一致など)は利用者に分かる文言で返す
-      return jsonError(error.message, 422);
+      return jsonError(error instanceof Error ? error.message : String(error), 422);
     }
 
     // リリースを公開したら、アプリ自体もまだ非公開なら合わせて公開する(マイページ・管理コンソールどちらの
     // 承認操作も、これ1回で完結させるため)
-    const app = first(release.apps);
+    const app = release.apps;
     if (action === "publish" && app && app.status !== "published") {
-      const { error: appError } = await supabase.from("apps").update({ status: "published" }).eq("id", release.app_id);
-      if (appError) return jsonError(appError.message, 422);
+      try {
+        await asService((trx) => trx.updateTable("apps").set({ status: "published" }).where("id", "=", release.app_id).execute());
+      } catch (appError) {
+        return jsonError(appError instanceof Error ? appError.message : String(appError), 422);
+      }
     }
 
     return jsonOk({ ok: true });

@@ -9,27 +9,8 @@ const releaseUpdate = vi.fn();
 const appUpdate = vi.fn();
 
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
-vi.mock("@/lib/supabase", () => ({
-  serviceClient: () => ({
-    from: (table: string) => {
-      if (table === "apps") {
-        return {
-          update: (cols: unknown) => {
-            appUpdate(cols);
-            return { eq: async () => appUpdateResult };
-          },
-        };
-      }
-      return {
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: release }) }) }),
-        update: (cols: unknown) => {
-          releaseUpdate(cols);
-          return { eq: async () => releaseUpdateResult };
-        },
-      };
-    },
-  }),
-}));
+vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
+import { pgError, useFakeDb } from "@/lib/testing/fake-db";
 
 import { POST } from "./route";
 
@@ -47,6 +28,20 @@ beforeEach(() => {
   release = { id: REL_ID, status: "scanned", app_id: "app-1", apps: { status: "draft" } };
   releaseUpdateResult = { error: null };
   appUpdateResult = { error: null };
+  // 書き込みの結果は {error} の形のまま。error があれば pg のエラーとして投げる
+  const write = (spy: typeof releaseUpdate, result: () => { error: { message: string } | null }) => (call: { payload: unknown }) => {
+    spy(call.payload);
+    const { error } = result();
+    if (error) throw pgError("P0001", error.message);
+    return undefined;
+  };
+  useFakeDb({
+    results: {
+      "app_releases.select": () => release ?? undefined,
+      "app_releases.update": write(releaseUpdate, () => releaseUpdateResult),
+      "apps.update": write(appUpdate, () => appUpdateResult),
+    },
+  });
 });
 
 describe("POST /api/admin/releases/:id/decision", () => {

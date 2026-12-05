@@ -7,16 +7,18 @@ const deleteUser = vi.fn();
 vi.mock("@/lib/supabase", () => ({
   sessionClient: async () => ({ auth: { getUser: async () => ({ data: { user: sessionUser } }) } }),
   serviceClient: () => ({
-    from: () => ({ select: () => ({ eq: async () => ({ count: appCount }) }) }),
     auth: { admin: { deleteUser } },
   }),
 }));
 
+vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
+import { useFakeDb } from "@/lib/testing/fake-db";
 import { POST } from "./route";
 
 beforeEach(() => {
   sessionUser = { id: "user-1", email: "a@example.com" };
   appCount = 0;
+  useFakeDb({ results: { "apps.select": () => ({ count: appCount }) } });
   deleteUser.mockReset().mockResolvedValue({ error: null });
 });
 
