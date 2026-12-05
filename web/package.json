@@ -16,7 +16,8 @@
     "test:db": "supabase db reset --workdir .. && supabase test db --workdir ..",
     "test:api": "vitest run --config vitest.api.config.ts",
     "test:smoke": "vitest run --config vitest.smoke.config.ts",
-    "local-env": "node scripts/write-local-env.mjs"
+    "local-env": "node scripts/write-local-env.mjs",
+    "db:types": "node scripts/db-types.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0",
