@@ -2,6 +2,7 @@ import { createClient, type Factor, type SupabaseClient, type User } from "@supa
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { authCookieName } from "./auth-cookie";
+import { asService } from "./db";
 import { env } from "./env";
 
 /** 公開データの読み取り用(anon 権限)。RLS により published のものだけ読める */
@@ -67,7 +68,7 @@ export async function getAdminUser(): Promise<AdminUser | null> {
   const { data } = await supabase.auth.getUser();
   const user = data.user;
   if (!user) return null;
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  const profile = await asService((trx) => trx.selectFrom("profiles").select("role").where("id", "=", user.id).executeTakeFirst());
   if (profile?.role !== "admin" || !(await adminStepUpDone(supabase, user))) return null;
   return { id: user.id, email: user.email };
 }

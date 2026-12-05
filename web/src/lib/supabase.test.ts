@@ -24,9 +24,13 @@ vi.mock("@supabase/ssr", () => ({
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: () => {} }) }));
 
+// profiles の role は DB(asService)から読むので、偽物の DB に今の profileRole を返させる
+vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+import { useFakeDb } from "./testing/fake-db";
 import { getAdminUser, sessionClient, verifiedTotpFactor } from "./supabase";
 
 beforeEach(() => {
+  useFakeDb({ results: { "profiles.select": () => (profileRole === null ? undefined : { role: profileRole }) } });
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
   authUser = { id: "u1", email: "a@example.com" };

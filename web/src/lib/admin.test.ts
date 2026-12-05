@@ -16,9 +16,13 @@ vi.mock("./supabase", async (orig) => ({
   }),
 }));
 
+// profiles の role は DB(asService)から読むので、偽物の DB に今の profileRole を返させる
+vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+import { useFakeDb } from "./testing/fake-db";
 import { requireAdmin } from "./admin";
 
 beforeEach(() => {
+  useFakeDb({ results: { "profiles.select": () => (profileRole === null ? undefined : { role: profileRole }) } });
   cookieAdmin = null;
   bearerUser = { id: "u1", email: "a@example.com" };
   profileRole = "admin";

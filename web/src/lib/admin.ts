@@ -1,3 +1,5 @@
+import { aalOf } from "./current-user";
+import { asService } from "./db";
 import { jsonError } from "./http";
 import { getAdminUser, publicClient, serviceClient, verifiedTotpFactor, type AdminUser } from "./supabase";
 
@@ -34,12 +36,11 @@ async function adminFromBearerToken(accessToken: string): Promise<BearerAdminRes
   const user = data.user;
   if (!user) return { ok: false, totpRequired: false };
 
-  const svc = serviceClient();
-  const { data: profile } = await svc.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  const profile = await asService((trx) => trx.selectFrom("profiles").select("role").where("id", "=", user.id).executeTakeFirst());
   if (profile?.role !== "admin") return { ok: false, totpRequired: false };
 
-  const { data: full } = await svc.auth.admin.getUserById(user.id);
-  if ((!full?.user || verifiedTotpFactor(full.user)) && decodeAal(accessToken) !== "aal2") {
+  const { data: full } = await serviceClient().auth.admin.getUserById(user.id);
+  if ((!full?.user || verifiedTotpFactor(full.user)) && aalOf(accessToken) !== "aal2") {
     return { ok: false, totpRequired: true };
   }
 
@@ -47,37 +48,22 @@ async function adminFromBearerToken(accessToken: string): Promise<BearerAdminRes
 }
 
 /**
- * アクセストークン(JWT)の `aal` クレームをローカルでデコードする(supabase-jsの
- * `mfa.getAuthenticatorAssuranceLevel()` と同じ考え方: 署名検証はすでに
- * `auth.getUser(accessToken)` がAuthサーバー側で行っているので、ここではペイロードを
- * 読むだけでよい)。
- */
-function decodeAal(accessToken: string): string | null {
-  try {
-    const payload = accessToken.split(".")[1];
-    if (!payload) return null;
-    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
-    const json = Buffer.from(base64, "base64").toString("utf-8");
-    return JSON.parse(json)?.aal ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * 管理者自身を「承認済み開発者」として登録しておく(apps.developer_id の参照先になるため)。
  * 最初は自分のアプリしか載せないので、管理者=開発者として扱う。
  */
 export async function ensureAdminDeveloper(admin: AdminUser): Promise<void> {
-  const supabase = serviceClient();
-  const { data } = await supabase.from("developers").select("user_id").eq("user_id", admin.id).maybeSingle();
-  if (data) return;
-  const { error } = await supabase.from("developers").insert({
-    user_id: admin.id,
-    name: "T-tech",
-    contact_email: admin.email ?? "",
-    status: "approved",
-    verified_at: new Date().toISOString(),
+  await asService(async (trx) => {
+    const existing = await trx.selectFrom("developers").select("user_id").where("user_id", "=", admin.id).executeTakeFirst();
+    if (existing) return;
+    await trx
+      .insertInto("developers")
+      .values({
+        user_id: admin.id,
+        name: "T-tech",
+        contact_email: admin.email ?? "",
+        status: "approved",
+        verified_at: new Date().toISOString(),
+      })
+      .execute();
   });
-  if (error) throw error;
 }
