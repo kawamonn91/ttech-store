@@ -26,8 +26,23 @@ const driver = authDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KE
 const user = { email: env.SMOKE_USER_EMAIL, password: env.SMOKE_USER_PASSWORD };
 const admin = { email: env.SMOKE_ADMIN_EMAIL, password: env.SMOKE_ADMIN_PASSWORD, totpSecret: env.SMOKE_ADMIN_TOTP_SECRET };
 
+/**
+ * 接続そのものの失敗(家の 4G 回線で、TCP の接続が時間切れになることがある)だけ、3回までやり直す。
+ * HTTP の応答(500 など)はやり直さず、そのまま確かめる。
+ */
+async function fetchRetry(url: string, init?: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
 async function get(p: string, headers: Record<string, string> = {}) {
-  const res = await fetch(p.startsWith("http") ? p : `${SITE}${p}`, { headers, redirect: "manual" });
+  const res = await fetchRetry(p.startsWith("http") ? p : `${SITE}${p}`, { headers, redirect: "manual" });
   const text = await res.text();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- テストでは応答の JSON を形を決めずに読む
   let json: any = null;
@@ -50,7 +65,7 @@ describe("公開のページと API", () => {
       expect(d.status, a.slug).toBe(200);
       const detail = d.json.app ?? d.json;
       for (const u of [detail.iconUrl, ...(detail.screenshots ?? [])].filter(Boolean)) {
-        expect((await fetch(u, { method: "HEAD" })).status, u).toBe(200);
+        expect((await fetchRetry(u, { method: "HEAD" })).status, u).toBe(200);
       }
     }
   });
