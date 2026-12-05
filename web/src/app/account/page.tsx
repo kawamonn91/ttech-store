@@ -2,10 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { listPendingReleases, listPrivateApps } from "@/lib/admin-queries";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { aalOf } from "@/lib/current-user";
+import { authUserInfo } from "@/lib/auth-users";
+import { adminStatus, currentUserFromCookies } from "@/lib/current-user";
 import { asService, asUser } from "@/lib/db";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
-import { adminStepUpDone, sessionClient, verifiedTotpFactor } from "@/lib/supabase";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 import { PendingReleases } from "./PendingReleases";
 import { PrivateApps } from "./PrivateApps";
@@ -24,24 +24,23 @@ function orEmpty<T>(promise: Promise<T[]>): Promise<T[]> {
 }
 
 export default async function AccountPage() {
-  const supabase = await sessionClient();
-  const { data: userData } = await supabase.auth.getUser();
-  const user = userData.user;
+  const user = await currentUserFromCookies();
   if (!user) redirect("/login?next=/account");
+  const info = await authUserInfo(user.id);
 
-  const { data: session } = await supabase.auth.getSession();
-  const me = { id: user.id, aal: aalOf(session.session?.access_token) };
+  const me = { id: user.id, aal: user.aal };
   const { profile, developer } = await asUser(me, async (trx) => ({
     profile: await trx.selectFrom("profiles").select(["display_name", "role", "created_at"]).where("id", "=", user.id).executeTakeFirst(),
     developer: await trx.selectFrom("developers").select(["status", "name", "created_at"]).where("user_id", "=", user.id).executeTakeFirst(),
   }));
 
   const isAdminRole = profile?.role === "admin";
-  const admin = isAdminRole && (await adminStepUpDone(supabase, user));
+  const admin = isAdminRole && (await adminStatus(user)) === "ok";
   // role は admin だが、2段階認証(aal2)が済んでいないので管理者の操作ができない状態。
   // 管理メニューを黙って消すのではなく、認証すれば出ることを案内する
   const needsStepUp = isAdminRole && !admin;
-  const totpFactor = isAdminRole ? verifiedTotpFactor(user) : null;
+  // 2段階認証の登録の ID は、ユーザーの ID と同じ(1人1つ。/api/v1/auth/factors/{id})
+  const totpFactor = isAdminRole && info?.totpVerified ? { id: user.id, status: "verified" } : null;
   const [myApps, downloads, pendingReleases, privateApps] = await Promise.all([
     developer
       ? asService((trx) =>
@@ -72,7 +71,7 @@ export default async function AccountPage() {
     admin ? orEmpty(listPrivateApps()) : [],
   ]);
 
-  const provider = user.app_metadata?.provider === "google" ? "Google" : "メールアドレス";
+  const provider = info?.provider === "google" ? "Google" : "メールアドレス";
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
@@ -87,7 +86,7 @@ export default async function AccountPage() {
           <dt className="text-muted">ログイン方法</dt>
           <dd>{provider}</dd>
           <dt className="text-muted">メール確認</dt>
-          <dd>{user.email_confirmed_at ? "確認済み" : "未確認"}</dd>
+          <dd>{info?.emailVerified ? "確認済み" : "未確認"}</dd>
           <dt className="text-muted">権限</dt>
           <dd>{isAdminRole ? "管理者" : developer?.status === "approved" ? "開発者" : "利用者"}</dd>
         </dl>
