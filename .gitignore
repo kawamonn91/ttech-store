@@ -12,3 +12,7 @@ supabase/local/
 
 # Supabase CLI の一時ファイル
 supabase/.temp/
+
+# Python cache
+__pycache__/
+*.pyc
