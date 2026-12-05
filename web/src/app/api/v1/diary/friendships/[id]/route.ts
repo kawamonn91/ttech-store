@@ -1,0 +1,28 @@
+import { z } from "zod";
+import { asDiaryUser, noContent, readJson, withDiaryUser } from "@/lib/diary-api";
+import { isUuid } from "@/lib/db";
+import { jsonError } from "@/lib/http";
+
+const Body = z.object({ status: z.enum(["accepted", "declined"]) });
+
+/** 届いた友達申請に答える。更新できた行が0なら 404(申請した側は自分で承認できない。RLS が決める) */
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return withDiaryUser(request, async (user) => {
+    const { id } = await params;
+    const parsed = Body.safeParse(await readJson(request));
+    if (!parsed.success) return jsonError("リクエストが不正です", 400);
+    if (!isUuid(id)) return jsonError("友達申請が見つかりません", 404);
+    const result = await asDiaryUser(user, (trx) => trx.updateTable("diary_friendships").set({ status: parsed.data.status }).where("id", "=", id).executeTakeFirst());
+    if (!Number(result?.numUpdatedRows ?? 0)) return jsonError("友達申請が見つかりません", 404);
+    return noContent();
+  });
+}
+
+/** 友達関係(申請中を含む)を消す */
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return withDiaryUser(request, async (user) => {
+    const { id } = await params;
+    if (isUuid(id)) await asDiaryUser(user, (trx) => trx.deleteFrom("diary_friendships").where("id", "=", id).execute());
+    return noContent();
+  });
+}
