@@ -2,12 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { browserClient } from "@/lib/supabase-browser";
-import { saveMedia } from "../../actions";
+import { DEVELOPER_LIMITS } from "@/lib/app-rules";
 
-const MAX_BYTES = 5 * 1024 * 1024;
+// 大きさの上限は開発者と同じ(サーバーでも確かめる)
+const MAX_BYTES = DEVELOPER_LIMITS.maxImageBytes;
 
-/** 画像をブラウザから Supabase Storage へ直接アップロードし、パスをアプリに保存する */
+/** 画像をサーバー(/api/admin/apps/:id/media)に送り、開発者と同じ検査を通して保存する */
 export function MediaManager({
   appId,
   iconUrl,
@@ -21,24 +21,41 @@ export function MediaManager({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function upload(file: File, kind: "icon" | "shot") {
+  /** サーバーの応答が失敗なら、その文言で例外にする */
+  async function call(init: RequestInit) {
+    const res = await fetch(`/api/admin/apps/${appId}/media`, init);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error ?? "保存に失敗しました");
+    }
+  }
+
+  async function upload(file: File, kind: "icon" | "screenshot") {
     setError(null);
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return setError("PNG / JPEG / WebP の画像を選んでください");
-    if (file.size > MAX_BYTES) return setError("画像は5MB以下にしてください");
+    if (file.size > MAX_BYTES) return setError(`画像は${MAX_BYTES / 1024 / 1024}MB以下にしてください`);
     setBusy(true);
     try {
-      const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-      const path = `${appId}/${kind}-${Date.now()}.${ext}`;
-      const { error: upErr } = await browserClient().storage.from("app-media").upload(path, file, { contentType: file.type });
-      if (upErr) throw new Error(upErr.message);
-      const res = await saveMedia(appId, kind === "icon" ? { icon: path } : { addScreenshot: path });
-      if (res.error) throw new Error(res.error);
+      const form = new FormData();
+      form.set("kind", kind);
+      form.set("file", file);
+      await call({ method: "POST", body: form });
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "アップロードに失敗しました");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function remove(path: string) {
+    setError(null);
+    try {
+      await call({ method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "削除に失敗しました");
+    }
+    router.refresh();
   }
 
   const pick = "cursor-pointer rounded-full border border-border bg-surface px-4 py-1.5 text-sm font-semibold";
@@ -65,11 +82,7 @@ export function MediaManager({
             <button
               className="absolute right-1 top-1 rounded-full bg-black/60 px-2 text-sm text-white"
               aria-label="削除"
-              onClick={async () => {
-                const res = await saveMedia(appId, { removeScreenshot: s.path });
-                if (res.error) setError(res.error);
-                router.refresh();
-              }}
+              onClick={() => remove(s.path)}
             >
               ×
             </button>
@@ -78,7 +91,7 @@ export function MediaManager({
       </div>
       <label className={pick + " inline-block"}>
         スクリーンショットを追加(最大8枚)
-        <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "shot")} />
+        <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "screenshot")} />
       </label>
       {busy && <p className="text-sm text-muted">アップロード中…</p>}
       {error && <p className="text-sm text-danger">{error}</p>}

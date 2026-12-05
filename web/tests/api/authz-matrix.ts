@@ -41,6 +41,8 @@ export const MATRIX: MatrixRow[] = [
 
   // ---------------------------------------------------------------- 管理
   ...adminRows("admin/apps", "GET", { path: () => "/api/admin/apps" }),
+  ...adminRows("admin/apps/[id]/media", "POST", { path: (fx) => `/api/admin/apps/${fx.apps.published.id}/media`, form: "icon", destructive: true }),
+  ...adminRows("admin/apps/[id]/media", "DELETE", { path: (fx) => `/api/admin/apps/${fx.apps.published.id}/media`, body: (fx) => ({ path: `${fx.apps.published.id}/screenshot-1.png` }), destructive: true }),
   ...adminRows("admin/apps/[id]/releases", "POST", { path: (fx) => `/api/admin/apps/${fx.apps.adminOnly.id}/releases`, body: () => ({ releaseNotes: "" }), destructive: true }),
   ...adminRows("admin/apps/[id]/status", "POST", { path: (fx) => `/api/admin/apps/${fx.apps.dev2.id}/status`, body: () => ({ status: "suspended" }), destructive: true }),
   ...adminRows("admin/audit", "GET", { path: () => "/api/admin/audit" }),

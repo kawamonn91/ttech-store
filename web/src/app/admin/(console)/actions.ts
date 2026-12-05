@@ -118,25 +118,3 @@ export async function setFeatured(appId: string, featured: boolean): Promise<Act
   return {};
 }
 
-/** 画像アップロード(ブラウザから Storage へ直接)の後に、パスを apps に反映する */
-export async function saveMedia(
-  appId: string,
-  change: { icon?: string; addScreenshot?: string; removeScreenshot?: string },
-): Promise<ActionState> {
-  await requireAdminOrThrow();
-  const app = await asService((trx) => trx.selectFrom("apps").select("screenshots").where("id", "=", appId).executeTakeFirst());
-  if (!app) return { error: "アプリが見つかりません" };
-
-  const update: { icon_path?: string; screenshots?: string[] } = {};
-  if (change.icon) update.icon_path = change.icon;
-  let shots: string[] = app.screenshots ?? [];
-  if (change.addScreenshot) shots = [...shots, change.addScreenshot].slice(0, DEVELOPER_LIMITS.maxScreenshots);
-  if (change.removeScreenshot) shots = shots.filter((s) => s !== change.removeScreenshot);
-  if (change.addScreenshot || change.removeScreenshot) update.screenshots = shots;
-  if (Object.keys(update).length === 0) return {};
-
-  const failed = await tryUpdate(() => asService((trx) => trx.updateTable("apps").set(update).where("id", "=", appId).execute()));
-  if (failed) return failed;
-  revalidatePath(`/admin/apps/${appId}`);
-  return {};
-}

@@ -1,5 +1,6 @@
+import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, fixtures, resetFixtures } from "../../support/http";
+import { api, credential, fixtures, resetFixtures } from "../../support/http";
 
 beforeAll(async () => {
   await resetFixtures();
@@ -41,5 +42,41 @@ describe("管理者の審査", () => {
     const actions = (r.json.items as { action: string }[]).map((x) => x.action);
     expect(actions).toContain("app.suspended");
     expect(actions.some((x) => x.startsWith("release."))).toBe(false);
+  });
+
+  it("管理者はアイコン・スクリーンショットを上げられ(開発者と同じ検査を通して R2 に置く)、スクリーンショットを外せる", async () => {
+    const fx = fixtures();
+    const id = fx.apps.published.id;
+    const bearer = `Bearer ${await credential("admin", "bearer")}`;
+    const send = async (kind: string, w: number, h: number) => {
+      const form = new FormData();
+      form.set("kind", kind);
+      const png = await sharp({ create: { width: w, height: h, channels: 3, background: { r: 10, g: 120, b: 200 } } }).png().toBuffer();
+      form.set("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "x.png");
+      return fetch(`http://127.0.0.1:3100/api/admin/apps/${id}/media`, { method: "POST", body: form, headers: { Authorization: bearer } });
+    };
+
+    const icon = await send("icon", 300, 300);
+    expect(icon.status).toBe(200);
+    const iconPath = (await icon.json()).path as string;
+    expect(iconPath).toMatch(new RegExp(`^${id}/icon-[0-9]+[.]png$`));
+    const img = await fetch(`http://127.0.0.1:3100/media/app/${iconPath}`);
+    expect(img.status).toBe(200);
+    expect((await sharp(Buffer.from(await img.arrayBuffer())).metadata()).width).toBe(512);
+
+    const shot = await send("screenshot", 1080, 1920);
+    expect(shot.status).toBe(200);
+    const shotPath = (await shot.json()).path as string;
+    const detail = await api("/api/v1/apps/fx-published");
+    const app = detail.json.app ?? detail.json;
+    expect(app.iconUrl).toContain(`/media/app/${iconPath}`);
+    expect(app.screenshots.some((u: string) => u.endsWith(shotPath))).toBe(true);
+
+    // 検査に通らない画像は 400
+    expect((await send("icon", 600, 200)).status).toBe(400);
+
+    const del = await api(`/api/admin/apps/${id}/media`, { method: "DELETE", persona: "admin", body: { path: shotPath } });
+    expect(del.status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:3100/media/app/${shotPath}`)).status).toBe(404);
   });
 });
