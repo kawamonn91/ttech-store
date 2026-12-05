@@ -4,6 +4,8 @@ import { fakeLegacy } from "./testing/fake-db";
 
 // DB は fake-db、Auth(BAN)と Storage(写真)は fake-supabase で記録する
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+const r2 = vi.hoisted(() => ({ deleteObject: vi.fn(async () => {}) }));
+vi.mock("./r2", async (o) => ({ ...(await o<typeof import("./r2")>()), deleteObject: r2.deleteObject }));
 vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => (globalThis as unknown as { __fakeSupabaseClient?: unknown }).__fakeSupabaseClient }));
 
 const admin = { id: "admin-1", email: "admin@example.com" };
@@ -94,7 +96,9 @@ describe("deleteDiaryEntry", () => {
     const fake = fakeLegacy({
       results: { "diary_entries.select": { data: { id: "e1", user_id: "u1", body: "あ".repeat(300), photo_path: "diary/u1/e1.jpg" } } },
     });
+    r2.deleteObject.mockClear();
     await deleteDiaryEntry(admin, "e1");
+    expect(r2.deleteObject).toHaveBeenCalledWith("media/diary-media/diary/u1/e1.jpg");
     expect(fake.storageCalls).toEqual([{ bucket: "diary-media", op: "remove", paths: ["diary/u1/e1.jpg"] }]);
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(1);
     const detail = JSON.parse((fake.callsTo("admin_audit_log", "insert")[0].payload as { detail: string }).detail) as { body: string; had_photo: boolean };
@@ -104,7 +108,9 @@ describe("deleteDiaryEntry", () => {
 
   it("写真が無い投稿はストレージに触れない", async () => {
     const fake = fakeLegacy({ results: { "diary_entries.select": { data: { id: "e1", user_id: "u1", body: "x", photo_path: null } } } });
+    r2.deleteObject.mockClear();
     await deleteDiaryEntry(admin, "e1");
+    expect(r2.deleteObject).not.toHaveBeenCalled();
     expect(fake.storageCalls).toHaveLength(0);
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(1);
   });

@@ -1,4 +1,5 @@
 import { asService, type Db } from "./db";
+import { deleteObject, mediaKey } from "./r2";
 import { serviceClient, type AdminUser } from "./supabase";
 
 // 管理者の操作(BAN・投稿の削除・通報の処理・状態の変更)。DB は asService、
@@ -96,6 +97,12 @@ export async function deleteDiaryEntry(admin: AdminUser, entryId: string): Promi
   if (!entry) throw new ModerationError("投稿が見つかりません", 404);
 
   if (entry.photo_path) {
+    try {
+      await deleteObject(mediaKey("diary-media", entry.photo_path));
+    } catch (e) {
+      throw new ModerationError(`写真を削除できませんでした: ${e instanceof Error ? e.message : String(e)}`, 502);
+    }
+    // 移行の途中: Supabase Storage に残っている写真も消す(フェーズ6で消す)
     const { error: storageError } = await serviceClient().storage.from("diary-media").remove([entry.photo_path]);
     if (storageError) throw new ModerationError(`写真を削除できませんでした: ${storageError.message}`, 502);
   }

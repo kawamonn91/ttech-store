@@ -42,8 +42,8 @@ async function presign(method: "GET" | "PUT", key: string, expiresSeconds: numbe
 export const DOWNLOAD_URL_TTL_SECONDS = 15 * 60;
 export const UPLOAD_URL_TTL_SECONDS = 30 * 60;
 
-export function presignDownload(key: string): Promise<string> {
-  return presign("GET", key, DOWNLOAD_URL_TTL_SECONDS);
+export function presignDownload(key: string, ttlSeconds = DOWNLOAD_URL_TTL_SECONDS): Promise<string> {
+  return presign("GET", key, ttlSeconds);
 }
 
 /**

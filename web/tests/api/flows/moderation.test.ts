@@ -1,5 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
+import { readLocalEnv } from "../../support/env";
 import { api, credential, fixtures, localAuthDriver, resetFixtures } from "../../support/http";
+
+const env = readLocalEnv();
+for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_ENDPOINT"]) process.env[k] = env[k];
 
 beforeAll(async () => {
   await resetFixtures();
@@ -40,5 +45,30 @@ describe("BAN と通報への対応", () => {
     const fx = fixtures();
     const r = await api(`/api/admin/diary/entries/${fx.diary.user1PublicEntryId}`, { method: "DELETE", persona: "admin" });
     expect([200, 404]).toContain(r.status); // 上のテストで既に消えていれば 404
+  });
+});
+
+describe("日記の写真(R2)", () => {
+  it("写真つきの投稿を管理者が消すと、R2 の写真も消える。一覧の写真の URL は R2 の署名付き URL", async () => {
+    await resetFixtures();
+    const r2 = await import("../../../src/lib/r2");
+    const entryId = randomUUID();
+    const up = await api(`/api/v1/diary/photos?entry_id=${entryId}`, {
+      method: "POST",
+      persona: "user1",
+      headers: { "Content-Type": "image/png" },
+      body: new Uint8Array(Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")),
+    });
+    expect(up.status).toBe(201);
+    const path = (up.json as { path: string }).path;
+    const post = await api("/api/v1/diary/entries", { method: "POST", persona: "user1", body: { id: entryId, body: "写真つき", visibility: "public", photo_path: path } });
+    expect(post.status).toBe(201);
+
+    const list = await api("/api/admin/diary/entries", { persona: "admin" });
+    const row = (list.json as { items?: { id: string; photoUrl: string | null }[] }).items?.find((e) => e.id === entryId);
+    expect(row?.photoUrl).toContain(`/media/diary-media/${path}`);
+
+    expect((await api(`/api/admin/diary/entries/${entryId}`, { method: "DELETE", persona: "admin" })).status).toBe(200);
+    expect(await r2.getObject(r2.mediaKey("diary-media", path))).toBeNull();
   });
 });
