@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { first } from "./db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asService, sql } from "./db";
 import { env } from "./env";
 import { DOWNLOAD_URL_TTL_SECONDS, presignDownload } from "./r2";
-import { serviceClient } from "./supabase";
 import type { DownloadInfoDto } from "./dto";
 
 export class DownloadError extends Error {
@@ -33,7 +33,7 @@ interface ReleaseWithApp {
   signing_cert_sha256: string | null;
   version_code: number | null;
   status: string;
-  app: AppInfo | AppInfo[];
+  app: AppInfo | null;
 }
 
 /**
@@ -48,16 +48,23 @@ export async function issueDownload(
   userId: string | null,
   isAdmin: () => Promise<boolean> = async () => false,
 ): Promise<DownloadInfoDto> {
-  const supabase = serviceClient();
-  const { data, error } = await supabase
-    .from("app_releases")
-    .select("id, apk_key, apk_size, sha256, signing_cert_sha256, version_code, status, app:apps(package_name, status, admin_only)")
-    .eq("id", releaseId)
-    .maybeSingle();
-  if (error) throw error;
-
-  const release = data as unknown as ReleaseWithApp | null;
-  const app = first(release?.app);
+  const release = (await asService((trx) =>
+    trx
+      .selectFrom("app_releases")
+      .select((eb) => [
+        "app_releases.id",
+        "app_releases.apk_key",
+        "app_releases.apk_size",
+        "app_releases.sha256",
+        "app_releases.signing_cert_sha256",
+        "app_releases.version_code",
+        "app_releases.status",
+        jsonObjectFrom(eb.selectFrom("apps").select(["apps.package_name", "apps.status", "apps.admin_only"]).whereRef("apps.id", "=", "app_releases.app_id")).as("app"),
+      ])
+      .where("app_releases.id", "=", releaseId)
+      .executeTakeFirst(),
+  )) as ReleaseWithApp | undefined;
+  const app = release?.app ?? null;
   if (!release || !app || release.status !== "published" || app.status !== "published") {
     throw new DownloadError("このアプリは現在ダウンロードできません", 404);
   }
@@ -68,12 +75,13 @@ export async function issueDownload(
     throw new DownloadError("このアプリは現在ダウンロードできません", 409);
   }
 
-  const { error: recordError } = await supabase.rpc("record_download", {
-    p_release_id: release.id,
-    p_user_id: userId,
-    p_device_hash: hashDevice(deviceId),
-  });
-  if (recordError) console.error("record_download failed", recordError); // DL数の失敗でダウンロード自体は止めない
+  try {
+    await asService((trx) =>
+      sql`select public.record_download(p_release_id => ${release.id}::uuid, p_user_id => ${userId}::uuid, p_device_hash => ${hashDevice(deviceId)})`.execute(trx),
+    );
+  } catch (recordError) {
+    console.error("record_download failed", recordError); // DL数の失敗でダウンロード自体は止めない
+  }
 
   return {
     url: await presignDownload(release.apk_key),

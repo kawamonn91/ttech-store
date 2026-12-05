@@ -1,16 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const rpc = vi.fn();
+// DB は偽物にする: 問い合わせの組み立ては何でも受け付け、読み取り(executeTakeFirst)は releaseRow を、
+// DL数の記録(sql`select public.record_download(...)`)は record() を返す。
+// SQL の中身(記録が端末ごとに1回になることなど)は API テスト(tests/api/flows/download.test.ts)で確かめる。
+const record = vi.fn();
 let releaseRow: unknown;
 
-vi.mock("./supabase", () => ({
-  serviceClient: () => ({
-    from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: releaseRow, error: null }) }) }),
-    }),
-    rpc,
-  }),
-}));
+vi.mock("./db", () => {
+  const chain: unknown = new Proxy(() => {}, {
+    get: (_t, key) => (key === "executeTakeFirst" ? async () => releaseRow ?? undefined : () => chain),
+    apply: () => chain,
+  });
+  return {
+    asService: async (fn: (trx: unknown) => Promise<unknown>) => fn(chain),
+    sql: () => ({ execute: async () => record() }),
+  };
+});
 vi.mock("./r2", () => ({
   DOWNLOAD_URL_TTL_SECONDS: 900,
   presignDownload: async (key: string) => `https://r2.example/${key}?sig=abc`,
@@ -31,7 +36,7 @@ const published = () => ({
 
 beforeEach(() => {
   vi.stubEnv("DEVICE_HASH_SALT", "salt");
-  rpc.mockReset().mockResolvedValue({ error: null });
+  record.mockReset().mockResolvedValue(undefined);
   releaseRow = published();
 });
 
@@ -60,18 +65,14 @@ describe("issueDownload", () => {
       packageName: "jp.yomumemo.app",
       apkSize: 1000,
     });
-    expect(rpc).toHaveBeenCalledWith("record_download", {
-      p_release_id: "rel-1",
-      p_user_id: null,
-      p_device_hash: hashDevice("device-1"),
-    });
+    expect(record).toHaveBeenCalledTimes(1);
     expect(new Date(info.expiresAt).getTime()).toBeGreaterThan(Date.now());
   });
 
   it("存在しないリリースは 404", async () => {
     releaseRow = null;
     await expect(issueDownload("nope", "device-1", null)).rejects.toMatchObject({ status: 404 });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -81,7 +82,7 @@ describe("issueDownload", () => {
   ])("%s なら 404 で、URLもDL記録も出さない", async (_name, make) => {
     releaseRow = make();
     await expect(issueDownload("rel-1", "device-1", null)).rejects.toBeInstanceOf(DownloadError);
-    expect(rpc).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 
   describe("管理者専用アプリ(admin_only)", () => {
@@ -91,13 +92,13 @@ describe("issueDownload", () => {
       releaseRow = adminOnly();
       await expect(issueDownload("rel-1", "device-1", null)).rejects.toMatchObject({ status: 404 });
       await expect(issueDownload("rel-1", "device-1", null, async () => false)).rejects.toMatchObject({ status: 404 });
-      expect(rpc).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
     });
 
     it("管理者なら発行できる", async () => {
       releaseRow = adminOnly();
       await expect(issueDownload("rel-1", "device-1", null, async () => true)).resolves.toMatchObject({ packageName: "com.ttech.admin" });
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledTimes(1);
     });
 
     it("通常のアプリでは管理者かどうかを確認しない", async () => {
@@ -114,7 +115,7 @@ describe("issueDownload", () => {
 
   it("DL数の記録に失敗しても、ダウンロード自体は止めない", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    rpc.mockResolvedValue({ error: { message: "db down" } });
+    record.mockRejectedValue(new Error("db down"));
     await expect(issueDownload("rel-1", "device-1", null)).resolves.toMatchObject({ versionCode: 7 });
   });
 });
