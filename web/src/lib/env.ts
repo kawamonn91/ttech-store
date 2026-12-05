@@ -61,4 +61,6 @@ export const env = {
   authAutoconfirm: () => process.env.AUTH_AUTOCONFIRM === "true",
   /** 移行の途中だけ: Supabase Auth のトークンも受け付ける(古い版のアプリのため。フェーズ4の最後に外す) */
   legacySupabaseAuth: () => process.env.LEGACY_SUPABASE_AUTH === "1",
+  /** Better Auth の回数制限(ログイン・登録の総当たりを防ぐ)。手元のテストだけ off にする */
+  authRateLimit: () => process.env.AUTH_RATE_LIMIT !== "off",
 };

@@ -62,6 +62,8 @@ const lines = {
   GOOGLE_CLIENT_ID: "local",
   GOOGLE_CLIENT_SECRET: "local",
   LEGACY_SUPABASE_AUTH: "1",
+  // テストは同じ所から何十回もログインするので、Better Auth の回数制限を切る(本番は効かせる)
+  AUTH_RATE_LIMIT: "off",
   R2_ACCOUNT_ID: "local",
   R2_ACCESS_KEY_ID: "local",
   R2_SECRET_ACCESS_KEY: "local",

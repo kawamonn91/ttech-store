@@ -49,6 +49,12 @@ function createAuth() {
     emailVerification: { sendVerificationEmail: async ({ user, url }) => sendVerificationMail(user.email, url) },
     socialProviders: { google: { clientId: env.googleClientId(), clientSecret: env.googleClientSecret() } },
     databaseHooks: {
+      user: {
+        create: {
+          // メールの確認をしない設定(手元の検証環境)では、Supabase の頃と同じく確認済みとして作る
+          before: async (user) => (env.authAutoconfirm() ? { data: { ...user, emailVerified: true } } : undefined),
+        },
+      },
       session: {
         create: {
           // BAN 中のユーザーにはセッションを作らない(ログインできない)
@@ -59,6 +65,8 @@ function createAuth() {
         },
       },
     },
+    // 本番では、同じ IP からのログイン・登録の回数を絞る(既定の決まり。IP は cloudflared が付ける X-Forwarded-For)
+    rateLimit: { enabled: env.authRateLimit() },
     plugins: [bearer(), nextCookies()],
   });
 }
