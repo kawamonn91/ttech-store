@@ -100,6 +100,53 @@ export interface Apps {
   updated_at: Generated<Timestamp>;
 }
 
+export interface BaAccount {
+  accessToken: string | null;
+  accessTokenExpiresAt: Timestamp | null;
+  accountId: string;
+  createdAt: Generated<Timestamp>;
+  id: string;
+  idToken: string | null;
+  password: string | null;
+  providerId: string;
+  refreshToken: string | null;
+  refreshTokenExpiresAt: Timestamp | null;
+  scope: string | null;
+  updatedAt: Generated<Timestamp>;
+  userId: string;
+}
+
+export interface BaSession {
+  aal: Generated<string>;
+  createdAt: Generated<Timestamp>;
+  expiresAt: Timestamp;
+  id: string;
+  ipAddress: string | null;
+  token: string;
+  updatedAt: Generated<Timestamp>;
+  userAgent: string | null;
+  userId: string;
+}
+
+export interface BaUser {
+  createdAt: Generated<Timestamp>;
+  email: string;
+  emailVerified: Generated<boolean>;
+  id: string;
+  image: string | null;
+  name: string;
+  updatedAt: Generated<Timestamp>;
+}
+
+export interface BaVerification {
+  createdAt: Generated<Timestamp>;
+  expiresAt: Timestamp;
+  id: string;
+  identifier: string;
+  updatedAt: Generated<Timestamp>;
+  value: string;
+}
+
 export interface Categories {
   id: Generated<number>;
   name: string;
@@ -192,6 +239,14 @@ export interface LatestReleases {
   version_name: string | null;
 }
 
+export interface MfaTotp {
+  created_at: Generated<Timestamp>;
+  last_used_step: Int8 | null;
+  secret_ciphertext: string;
+  user_id: string;
+  verified_at: Timestamp | null;
+}
+
 export interface Profiles {
   ban_reason: string | null;
   banned_at: Timestamp | null;
@@ -227,6 +282,10 @@ export interface DB {
   admin_audit_log: AdminAuditLog;
   app_releases: AppReleases;
   apps: Apps;
+  ba_account: BaAccount;
+  ba_session: BaSession;
+  ba_user: BaUser;
+  ba_verification: BaVerification;
   categories: Categories;
   developers: Developers;
   diary_blocks: DiaryBlocks;
@@ -236,6 +295,7 @@ export interface DB {
   diary_reports: DiaryReports;
   downloads: Downloads;
   latest_releases: LatestReleases;
+  mfa_totp: MfaTotp;
   profiles: Profiles;
   review_reports: ReviewReports;
   reviews: Reviews;

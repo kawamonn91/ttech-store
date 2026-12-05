@@ -38,6 +38,14 @@ function webDbUrl(adminUrl) {
   return u.toString();
 }
 
+/** Better Auth がつなぐロール ttech_auth(tests/support/db-roles.sql でローカルだけログインできる) */
+function authDbUrl(adminUrl) {
+  const u = new URL(adminUrl);
+  u.username = "ttech_auth";
+  u.password = "local-only";
+  return u.toString();
+}
+
 const lines = {
   NEXT_PUBLIC_SUPABASE_URL: status.API_URL,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: status.ANON_KEY,
@@ -46,6 +54,14 @@ const lines = {
   // Web はロール ttech_web でつなぐ(tests/support/db-roles.sql で作る)。データの用意などは管理者の接続を使う
   DATABASE_URL: webDbUrl(status.DB_URL),
   DATABASE_ADMIN_URL: status.DB_URL,
+  AUTH_DATABASE_URL: authDbUrl(status.DB_URL),
+  // Better Auth(ローカル専用の固定値)
+  BETTER_AUTH_SECRET: "local-better-auth-secret-0123456789abcdef",
+  MFA_ENCRYPTION_KEY: "0".repeat(64),
+  AUTH_AUTOCONFIRM: "true",
+  GOOGLE_CLIENT_ID: "local",
+  GOOGLE_CLIENT_SECRET: "local",
+  LEGACY_SUPABASE_AUTH: "1",
   R2_ACCOUNT_ID: "local",
   R2_ACCESS_KEY_ID: "local",
   R2_SECRET_ACCESS_KEY: "local",

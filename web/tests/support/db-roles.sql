@@ -7,3 +7,6 @@ begin
   end if;
 end $$;
 grant anon, authenticated, service_role to ttech_web;
+
+-- Better Auth が DB につなぐロール(マイグレーションで nologin のまま作られる。ローカルだけログインできるようにする)
+alter role ttech_auth login password 'local-only';
