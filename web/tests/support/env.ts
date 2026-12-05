@@ -19,7 +19,7 @@ const LOCAL = /^(127\.0\.0\.1|localhost)$/;
 
 /** 本番や外部に書き込まないための確認。1つでも外れたら例外 */
 export function assertLocal(env: Record<string, string>): void {
-  for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "DATABASE_URL", "R2_ENDPOINT", "NEXT_PUBLIC_SITE_URL"]) {
+  for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "DATABASE_URL", "DATABASE_ADMIN_URL", "R2_ENDPOINT", "NEXT_PUBLIC_SITE_URL"]) {
     const value = env[key];
     if (!value) continue;
     const host = new URL(value.replace(/^postgres(ql)?:/, "http:")).hostname;

@@ -73,6 +73,17 @@ async function putFakeApk(bucket: string, key: string): Promise<number> {
   return body.length;
 }
 
+/** Web が使うロール ttech_web を作る(DB を作り直した直後に。何度実行してもよい) */
+async function createWebRole(databaseUrl: string): Promise<void> {
+  const db = new pg.Client({ connectionString: databaseUrl });
+  await db.connect();
+  try {
+    await db.query(readFileSync(path.join(webRoot, "tests/support/db-roles.sql"), "utf8"));
+  } finally {
+    await db.end();
+  }
+}
+
 async function userExists(databaseUrl: string, id: string): Promise<boolean> {
   const db = new pg.Client({ connectionString: databaseUrl });
   await db.connect();
@@ -92,10 +103,13 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
   if (!options.full && existsSync(FIXTURES_FILE)) {
     keep = (JSON.parse(readFileSync(FIXTURES_FILE, "utf8")) as Fixtures).personas.adminTotp ?? null;
     // アカウント削除のテストで消えていたら、作り直す
-    if (keep && !(await userExists(env.DATABASE_URL, keep.id))) keep = null;
+    if (keep && !(await userExists(env.DATABASE_ADMIN_URL, keep.id))) keep = null;
   }
-  if (options.full) resetDatabase();
-  else await clearData(env.DATABASE_URL, keep ? [keep.id] : []);
+  if (options.full) {
+    resetDatabase();
+    await createWebRole(env.DATABASE_ADMIN_URL);
+  }
+  else await clearData(env.DATABASE_ADMIN_URL, keep ? [keep.id] : []);
 
   const driver = authDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY });
   const personas = {} as Record<PersonaKey, Persona>;
@@ -105,7 +119,7 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
     personas[p.key] = { ...c, id: await driver.createUser({ ...c, displayName: p.name }) };
   }
 
-  const db = new pg.Client({ connectionString: env.DATABASE_URL });
+  const db = new pg.Client({ connectionString: env.DATABASE_ADMIN_URL });
   await db.connect();
   try {
     const q = (sql: string, params: unknown[] = []) => db.query(sql, params);

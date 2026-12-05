@@ -30,12 +30,22 @@ for (const key of ["API_URL", "ANON_KEY", "SERVICE_ROLE_KEY", "DB_URL", "JWT_SEC
   if (!status[key]) throw new Error(`supabase status の出力に ${key} がありません(CLI の版で名前が違う可能性。出力のキー名を確かめて直すこと)`);
 }
 
+/** 管理者の接続文字列から、同じホスト・ポートの ttech_web の接続文字列を作る(ポートは決め打ちしない) */
+function webDbUrl(adminUrl) {
+  const u = new URL(adminUrl);
+  u.username = "ttech_web";
+  u.password = "local-only";
+  return u.toString();
+}
+
 const lines = {
   NEXT_PUBLIC_SUPABASE_URL: status.API_URL,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: status.ANON_KEY,
   SUPABASE_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
   SUPABASE_JWT_SECRET: status.JWT_SECRET,
-  DATABASE_URL: status.DB_URL,
+  // Web はロール ttech_web でつなぐ(tests/support/db-roles.sql で作る)。データの用意などは管理者の接続を使う
+  DATABASE_URL: webDbUrl(status.DB_URL),
+  DATABASE_ADMIN_URL: status.DB_URL,
   R2_ACCOUNT_ID: "local",
   R2_ACCESS_KEY_ID: "local",
   R2_SECRET_ACCESS_KEY: "local",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 今の RLS ポリシーと security definer の関数の一覧を docs/supabase-removal/rls-inventory.md に書く(フェーズ7の準備)。
-// 手元の検証環境の DB(web/.env.local の DATABASE_URL)を読む。
+// 手元の検証環境の DB(web/.env.local の DATABASE_ADMIN_URL)を読む。
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,8 +8,8 @@ import pg from "pg";
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const envText = readFileSync(path.join(webRoot, ".env.local"), "utf8");
-const dbUrl = envText.match(/^DATABASE_URL=(.*)$/m)?.[1]?.trim();
-if (!dbUrl || !/@(127\.0\.0\.1|localhost)[:/]/.test(dbUrl)) throw new Error("DATABASE_URL がローカルを向いていません");
+const dbUrl = envText.match(/^DATABASE_ADMIN_URL=(.*)$/m)?.[1]?.trim();
+if (!dbUrl || !/@(127\.0\.0\.1|localhost)[:/]/.test(dbUrl)) throw new Error("DATABASE_ADMIN_URL がローカルを向いていません");
 
 const cell = (v) => (v == null ? "" : String(v).replace(/\|/g, "\|").replace(/\s*\n\s*/g, " "));
 const db = new pg.Client({ connectionString: dbUrl });
