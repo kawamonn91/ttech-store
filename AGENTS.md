@@ -26,3 +26,11 @@
 - 計画は [docs/supabase-removal-plan.md](docs/supabase-removal-plan.md) にある。
 - 実行の手順書は [docs/supabase-removal/README.md](docs/supabase-removal/README.md) から始まる。実行する前に README の「作業のルール」を読むこと。
 - 実行を頼まれたときの扱いは、上のリファクタリング計画と同じ(「決定」が空欄の項目を先に確認し、日付つきで書き込んでから始める)。
+
+## ブランチ・PR・自動マージ・Jira（`KC`）連携
+
+- **main へ直接 push しない**。最新の `origin/main` から作業ブランチを切り、`.github/pull_request_template.md` の 5 見出し（`Jira` / `作業概要` / `影響範囲` / `確かめたこと` / `新たに発生する可能性のあるタスク`）で PR を作る（出す前に `PR_TITLE='…' PR_BODY="$(cat 本文.md)" python .github/scripts/pr-format.py` で確認）。
+- **CI（`build`）と `pr-format` の両方が通ると、`auto-merge.yml` が自動で `main` にマージする**（下書き・fork は対象外）。
+- チケットがある作業は `KC-番号` をブランチ名・PR 題名・コミットメッセージの先頭に書き、`## Jira` に `https://kawamonn91.atlassian.net/browse/KC-番号` を載せる（チケット無しなら「`- なし（理由）`」）。
+- **改善リスト（`followups.yml`）**: 「新たに発生する可能性のあるタスク」の箇条書き（`なし` 以外）は、マージ後に Jira（`KC`）のエピック **`KC-9`（T-tech Store）** 配下へ「改善候補」として自動登録される。
+- **公開リポジトリのため、内部情報（自宅サーバーの構成・IP・トンネル ID・`.env`・秘密鍵・個人情報）を絶対にコミットしない**。
