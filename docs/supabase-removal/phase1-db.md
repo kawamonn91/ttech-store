@@ -460,15 +460,15 @@ npm run test:smoke
 
 | ステップ | 日付 | 結果・メモ |
 |---|---|---|
-| 1-0 | | マージ前の main: `` |
-| 1-1 | | |
-| 1-2 | | |
-| 1-3 | | |
-| 1-4 | | |
-| 1-6 | | 書き換えたファイル: |
-| 1-7 | | 移したテスト: |
-| 1-8 | | |
-| 1-9 | | |
+| 1-0 | 2026-12-05 | マージ前の main: `7201cf0` |
+| 1-1 | 2026-12-05 | 4dacebc。ローカルの `ttech_web`(noinherit。anon・authenticated・service_role を付与)。`tests/support/db-roles.sql` |
+| 1-2 | 2026-12-05 | b96366d。`npm run db:types` → `src/lib/db/schema.ts` |
+| 1-3 | 2026-12-05 | 9dfebdf・e5caf1a。`src/lib/db.ts` は `src/lib/db/helpers.ts` に移し、`src/lib/db/index.ts` から出し直した。`db-access.test.ts` 16件合格 |
+| 1-4 | 2026-12-05 | 14e58af。`current-user.ts`(`aalOf` も export し、`admin.ts` の `decodeAal` をこれに寄せた) |
+| 1-6 | 2026-12-06 | 書き換えたファイル: catalog・download・release-review・developer・release-upload・開発者の API 7本・admin の uploaded・notify・moderation・admin の actions・admin の操作の API 7本・admin-queries・マイページ・supabase.ts(getAdminUser)・admin.ts・admin の releases 作成・decision・account/delete・管理コンソールと開発者の画面 6つ・ProfileForm(→ `PATCH /api/account/profile`)。`first` と `displayNames` の supabase-js の道を削除。残りは `.storage.from(` だけ。BAN 中の表示名の変更は、ほかの Cookie の API と同じく 401(手順書の想定は 403。どちらも拒否) |
+| 1-7 | 2026-12-06 | 移したテスト: 消したテストは無し。単体テストは書き換えのたびにファイルごとに偽物の DB(`src/lib/testing/fake-db.ts`。`installFakeDb`・`fakeLegacy`)へ移した。`dto.test.ts` の「埋め込みが配列でも先頭を使う」は、Kysely の `jsonObjectFrom` が常にオブジェクトを返すため、オブジェクトの形のテストに変えた。サーバー側で DB を読む画面は `tests/api/pages.test.ts`(新規)で確かめる。`fake-supabase.ts` は Auth・Storage のテストで使うので残す |
+| 1-8 | 2026-12-06 | 96baa59。`scripts/lib/db.mjs`・`scripts/lib/store-db.mjs`。`supabase-admin.mjs` は Storage だけ。`tests/api/scripts-db.test.ts` 7件合格 |
+| 1-9 | 2026-12-06 | typecheck・単体 369件・test:db 67件・build 合格。test:api(147件)3回連続合格。スナップショットの差分なし。権限の表の差分は account/profile の1行だけ。※ `next build` は、AI のエージェントから動かすと Next.js の更新の案内(SecurityFatalError)で1回目が止まることがある(`next/dist/lib/upgrade/nudge.js`。5分以内のやり直しは通る)。API テストの準備は1回だけやり直すようにした |
 | 1-10 | | |
 | 1-11 | | |
 | 1-12 | | |
