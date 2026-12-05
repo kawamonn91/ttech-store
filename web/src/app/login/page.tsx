@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { safeNextPath } from "@/lib/redirect";
-import { browserClient } from "@/lib/supabase-browser";
+import { authClient } from "@/lib/auth-client";
 
 type Mode = "signin" | "signup";
 
@@ -25,12 +25,14 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const supabase = browserClient();
-
     if (mode === "signin") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { error } = await authClient.signIn.email({ email, password });
       if (error) {
-        setError("メールアドレスまたはパスワードが正しくありません");
+        setError(
+          error.code === "EMAIL_NOT_VERIFIED"
+            ? "メールアドレスの確認が済んでいません。届いたメールのリンクを開いてください"
+            : "メールアドレスまたはパスワードが正しくありません",
+        );
         setBusy(false);
         return;
       }
@@ -45,14 +47,16 @@ function LoginForm() {
       setBusy(false);
       return;
     }
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
-    });
+    const { data, error } = await authClient.signUp.email({ email, password, name: "", callbackURL: next });
     if (error) {
-      setError(error.message.includes("already registered") ? "このメールアドレスは既に登録されています" : "登録に失敗しました");
+      setError(error.code?.startsWith("USER_ALREADY_EXISTS") ? "このメールアドレスは既に登録されています" : "登録に失敗しました");
       setBusy(false);
+      return;
+    }
+    // メールの確認が要らない設定(手元の検証環境)では、そのままログインできている
+    if (data?.token) {
+      router.push(next);
+      router.refresh();
       return;
     }
     setNotice("確認メールを送信しました。メール内のリンクを開いて登録を完了してください。");
@@ -61,11 +65,7 @@ function LoginForm() {
 
   async function withGoogle() {
     setError(null);
-    const supabase = browserClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
-    });
+    const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL: "/login?error=auth" });
     if (error) setError("Googleログインを開始できませんでした");
   }
 
