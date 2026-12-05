@@ -35,7 +35,7 @@ describe("POST /api/admin/apps/:id/releases", () => {
     expect((await call({ releaseNotes: "v1" }, "not-a-uuid")).status).toBe(400);
   });
 
-  it("DBには apkKey を保存し、アップロード用の署名付きURLは uploadKey に対して発行する", async () => {
+  it("DBには確定前の uploadKey を保存し、アップロード用の署名付きURLも同じ uploadKey に対して発行する", async () => {
     const res = await call({ releaseNotes: "初期リリース" });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -45,7 +45,7 @@ describe("POST /api/admin/apps/:id/releases", () => {
     expect(fake.callsTo("app_releases", "insert")[0].payload).toMatchObject({
       id: body.releaseId,
       app_id: APP_ID,
-      apk_key: `apk/${APP_ID}/${body.releaseId}.apk`,
+      apk_key: `upload/${APP_ID}/${body.releaseId}.apk`,
       release_notes: "初期リリース",
       status: "uploaded",
     });

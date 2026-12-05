@@ -3,7 +3,7 @@ import { requireAdmin } from "@/lib/admin";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
 import { isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
-import { apkKey, presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
+import { presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
 import { serviceClient } from "@/lib/supabase";
 
 const Body = z.object({ releaseNotes: z.string().max(4000).default("") });
@@ -26,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!app) return jsonError("アプリが見つかりません", 404);
 
     const releaseId = crypto.randomUUID();
-    const key = apkKey(appId, releaseId);
+    const key = uploadKey(appId, releaseId);
     const { error } = await supabase.from("app_releases").insert({
       id: releaseId,
       app_id: appId,
@@ -38,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     return jsonOk({
       releaseId,
-      uploadUrl: await presignUpload(uploadKey(appId, releaseId)),
+      uploadUrl: await presignUpload(key),
       maxBytes: MAX_APK_BYTES,
       expiresInSeconds: UPLOAD_URL_TTL_SECONDS,
     });
