@@ -1,0 +1,169 @@
+import type { DbUser } from "../db";
+
+/**
+ * 単体テスト用の、Kysely の DB の偽物(fake-supabase.ts の Kysely 版)。
+ *
+ * 使い方(テストファイルの先頭で):
+ *   vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
+ *   const fake = useFakeDb({ results: { "apps.select": { id: "a1" }, "apps.update": () => { throw pgError("23505") } } });
+ *
+ * - どんなメソッドチェーンも受け付け、最後の execute / executeTakeFirst / executeTakeFirstOrThrow の時点で、
+ *   `results["テーブル.操作"]`(操作: select / insert / update / delete)を返す。関数ならその戻り値、
+ *   投げればそのまま例外になる。値は「行の配列」か「1行」で書く(execute は配列に、executeTakeFirst は先頭の1行にそろえる)。
+ * - 生の SQL(sql`...`)は `sql` の関数に、SQL の文字列(値は $1, $2 …)と値を渡して呼び、戻り値を rows にする。
+ * - 呼ばれた内容は `calls` に残るので、「どの表に何を書いたか」を確かめられる。
+ * - SQL の中身(条件や RLS)は確かめられない。それは API テスト(tests/api/)で確かめる。
+ */
+export interface FakeDbCall {
+  table: string;
+  op: "select" | "insert" | "update" | "delete" | "sql";
+  /** set / values に渡したもの。sql のときは値の配列 */
+  payload: unknown;
+  /** チェーンに現れたメソッド名と引数(例: ["where", ["id", "=", "x"]]) */
+  chain: [string, unknown[]][];
+  /** sql のときの SQL の文字列 */
+  text?: string;
+  /** どの入口から呼ばれたか */
+  role: "anon" | "user" | "service";
+  user?: DbUser;
+}
+
+type ResultSpec = unknown | ((call: FakeDbCall) => unknown);
+
+export interface FakeDbOptions {
+  results?: Record<string, ResultSpec>;
+  sql?: (text: string, values: unknown[], call: FakeDbCall) => unknown;
+}
+
+/** pg のエラーの形(code つき)を作る。例: pgError("23505") は一意制約の違反 */
+export function pgError(code: string, message = `pg error ${code}`): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
+}
+
+const OPS: Record<string, FakeDbCall["op"]> = { selectFrom: "select", insertInto: "insert", updateTable: "update", deleteFrom: "delete" };
+const DEFAULT_WRITE: Record<string, unknown> = {
+  insert: [{ insertId: undefined, numInsertedOrUpdatedRows: BigInt(1) }],
+  update: [{ numUpdatedRows: BigInt(1) }],
+  delete: [{ numDeletedRows: BigInt(1) }],
+};
+
+export function fakeDb(options: FakeDbOptions = {}) {
+  const calls: FakeDbCall[] = [];
+
+  function result(call: FakeDbCall): unknown {
+    const spec = options.results?.[`${call.table}.${call.op}`];
+    if (spec === undefined) return DEFAULT_WRITE[call.op] ?? [];
+    return typeof spec === "function" ? (spec as (c: FakeDbCall) => unknown)(call) : spec;
+  }
+
+  function builder(call: FakeDbCall): unknown {
+    const proxy: unknown = new Proxy(function () {}, {
+      get(_t, prop) {
+        if (prop === "then") return undefined;
+        if (prop === "execute" || prop === "executeTakeFirst" || prop === "executeTakeFirstOrThrow") {
+          return async () => {
+            calls.push(call);
+            const r = result(call);
+            const rows = Array.isArray(r) ? r : r == null ? [] : [r];
+            if (prop === "execute") return rows;
+            if (prop === "executeTakeFirstOrThrow" && rows[0] === undefined) throw new Error(`no result: ${call.table}.${call.op}`);
+            return rows[0];
+          };
+        }
+        return (...args: unknown[]) => {
+          if (prop === "set" || prop === "values") call.payload = args[0];
+          call.chain.push([String(prop), args]);
+          return proxy;
+        };
+      },
+    });
+    return proxy;
+  }
+
+  function trx(role: FakeDbCall["role"], user?: DbUser): unknown {
+    return new Proxy(
+      {},
+      {
+        get(_t, prop) {
+          const op = OPS[String(prop)];
+          if (op) return (table: string) => builder({ table: table.split(" ")[0], op, payload: undefined, chain: [], role, user });
+          return () => trx(role, user);
+        },
+      },
+    );
+  }
+
+  /** sql`...`。テンプレートの値は $1, $2 … にして記録する */
+  function sql(strings: TemplateStringsArray, ...values: unknown[]) {
+    const text = strings.reduce((acc, s, i) => acc + s + (i < values.length ? `$${i + 1}` : ""), "");
+    const fragment = {
+      text,
+      values,
+      as: () => fragment,
+      execute: async (t: { __role?: FakeDbCall["role"] }) => {
+        void t;
+        const call: FakeDbCall = { table: "sql", op: "sql", payload: values, chain: [], text, role: current.role, user: current.user };
+        calls.push(call);
+        const rows = options.sql?.(text, values, call) ?? [];
+        return { rows: Array.isArray(rows) ? rows : [rows] };
+      },
+    };
+    return fragment;
+  }
+  // sql.ref・sql.lit・sql.join などは、値として使われるだけなので何かを返せばよい
+  const sqlProxy = new Proxy(sql, { get: (target, prop) => (prop in target ? Reflect.get(target, prop) : () => ({ as: () => ({}) })) });
+
+  const current: { role: FakeDbCall["role"]; user?: DbUser } = { role: "service" };
+  async function run<T>(role: FakeDbCall["role"], user: DbUser | undefined, fn: (t: never) => Promise<T>): Promise<T> {
+    current.role = role;
+    current.user = user;
+    return fn(trx(role, user) as never);
+  }
+
+  return {
+    calls,
+    /** 指定した表・操作の呼び出し */
+    callsTo(table: string, op?: FakeDbCall["op"]) {
+      return calls.filter((c) => c.table === table && (!op || c.op === op));
+    },
+    /** 生の SQL の呼び出し(文字列に text を含むもの) */
+    sqlCalls(text?: string) {
+      return calls.filter((c) => c.op === "sql" && (!text || c.text?.includes(text)));
+    },
+    module: {
+      asAnon: <T>(fn: (t: never) => Promise<T>) => run("anon", undefined, fn),
+      asUser: <T>(user: DbUser, fn: (t: never) => Promise<T>) => run("user", user, fn),
+      asService: <T>(fn: (t: never) => Promise<T>) => run("service", undefined, fn),
+      sql: sqlProxy,
+    },
+  };
+}
+
+export type FakeDb = ReturnType<typeof fakeDb>;
+
+const holder = globalThis as unknown as { __fakeDb?: FakeDb };
+
+/** このテストで使う偽物の DB を差し替える(beforeEach などで呼ぶ) */
+export function useFakeDb(options: FakeDbOptions = {}): FakeDb {
+  holder.__fakeDb = fakeDb(options);
+  return holder.__fakeDb;
+}
+
+function active(): FakeDb {
+  holder.__fakeDb ??= fakeDb();
+  return holder.__fakeDb;
+}
+
+/** vi.mock("./db") の中身。DB を使わない道具(isUuid など)は本物をそのまま使う */
+export function fakeDbModule(original: Record<string, unknown>) {
+  return {
+    ...original,
+    asAnon: (fn: (t: never) => Promise<unknown>) => active().module.asAnon(fn),
+    asUser: (user: DbUser, fn: (t: never) => Promise<unknown>) => active().module.asUser(user, fn),
+    asService: (fn: (t: never) => Promise<unknown>) => active().module.asService(fn),
+    sql: new Proxy(() => {}, {
+      apply: (_t, _this, args: [TemplateStringsArray, ...unknown[]]) => active().module.sql(...args),
+      get: (_t, prop) => Reflect.get(active().module.sql, prop),
+    }),
+  };
+}

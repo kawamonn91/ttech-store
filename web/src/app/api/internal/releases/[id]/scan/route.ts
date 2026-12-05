@@ -3,7 +3,6 @@ import { env } from "@/lib/env";
 import { internalError, jsonError, jsonOk } from "@/lib/http";
 import { reviewScannedRelease } from "@/lib/release-review";
 import { ScanResultSchema, verifySignature } from "@/lib/scan";
-import { serviceClient } from "@/lib/supabase";
 
 /**
  * APK検査ワークフロー(GitHub Actions)からの結果を受け取る。
@@ -30,7 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.success) return jsonError("検査結果の形式が不正です", 400);
 
   try {
-    const outcome = await reviewScannedRelease(serviceClient(), id, parsed.data);
+    const outcome = await reviewScannedRelease(id, parsed.data);
     if (outcome.kind === "not_found") return jsonError("リリースが見つかりません", 404);
     if (outcome.kind === "conflict") return jsonError("このリリースは更新できません", 409);
     return jsonOk({ status: outcome.status, reason: outcome.reason, autoApproved: outcome.autoApproved, decision: outcome.decision });

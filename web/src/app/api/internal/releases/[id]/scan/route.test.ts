@@ -3,7 +3,6 @@ import { signBody } from "@/lib/scan";
 
 const review = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/release-review", () => ({ reviewScannedRelease: review }));
-vi.mock("@/lib/supabase", () => ({ serviceClient: () => ({}) }));
 
 import { POST } from "./route";
 
@@ -41,7 +40,7 @@ describe("POST /api/internal/releases/:id/scan", () => {
     const res = await call(result());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "scanned", reason: null, autoApproved: false, decision: "needs_review" });
-    expect(review).toHaveBeenCalledWith(expect.anything(), REL_ID, expect.objectContaining({ packageName: "jp.yomumemo.app", versionCode: 1 }));
+    expect(review).toHaveBeenCalledWith(REL_ID, expect.objectContaining({ packageName: "jp.yomumemo.app", versionCode: 1 }));
   });
 
   it("自動公開・却下の結果もそのまま返す", async () => {
@@ -67,7 +66,7 @@ describe("POST /api/internal/releases/:id/scan", () => {
 
   it("検査側の error は、そのまま審査処理に渡る(却下として記録される)", async () => {
     await call({ error: "APK の署名を検証できませんでした" });
-    expect(review).toHaveBeenCalledWith(expect.anything(), REL_ID, expect.objectContaining({ error: "APK の署名を検証できませんでした" }));
+    expect(review).toHaveBeenCalledWith(REL_ID, expect.objectContaining({ error: "APK の署名を検証できませんでした" }));
   });
 
   it("審査処理が失敗したら 500(検査ワークフローは再送できる)", async () => {

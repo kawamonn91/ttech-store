@@ -1,5 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { first, isUniqueViolation } from "./db";
+import { jsonObjectFrom } from "kysely/helpers/postgres";
+import { asService, isUniqueViolation, sql } from "./db";
 import { env } from "./env";
 import { sendAdminMail, sendMailTo, type MailMessage } from "./mail";
 import { developerReleaseMail, releaseAutoPublishedMail, releaseNeedsReviewMail, type ReleaseReviewInfo } from "./notify";
@@ -25,7 +25,7 @@ interface AppRow {
   status: string;
   package_name: string;
   signing_cert_sha256: string | null;
-  developer: DeveloperRow | DeveloperRow[] | null;
+  developer: DeveloperRow | null;
 }
 
 /** 通知は本来の処理(審査結果の反映)を止めない。送れなかったら記録だけ残す */
@@ -43,51 +43,81 @@ async function bestEffort(label: string, send: () => Promise<void>): Promise<voi
  *   - 疑いがあれば「承認待ち」にして、運営に理由つきでメールする
  *   - 明らかに不正なものは却下する
  * 運営自身の開発者(manual)・停止された開発者/アプリは、常に運営の承認待ちにする。
+ * DB の更新は1つのトランザクションで行い、通知は確定した後に送る。
  */
-export async function reviewScannedRelease(supabase: SupabaseClient, releaseId: string, result: ScanResult): Promise<ReviewResult> {
-  const { data: release } = await supabase
-    .from("app_releases")
-    .select("id, status, app_id, app:apps(id, name, status, package_name, signing_cert_sha256, developer:developers(name, contact_email, review_mode, status))")
-    .eq("id", releaseId)
-    .maybeSingle();
-  if (!release) return { kind: "not_found" };
-  // 公開済み・承認済みのリリースは検査結果で書き換えさせない
-  if (!["uploaded", "scanned", "rejected"].includes(release.status)) return { kind: "conflict" };
+export async function reviewScannedRelease(releaseId: string, result: ScanResult): Promise<ReviewResult> {
+  const outcome = await asService(async (trx) => {
+    const release = await trx
+      .selectFrom("app_releases")
+      .select((eb) => [
+        "app_releases.id",
+        "app_releases.status",
+        "app_releases.app_id",
+        jsonObjectFrom(
+          eb
+            .selectFrom("apps")
+            .select((eb2) => [
+              "apps.id",
+              "apps.name",
+              "apps.status",
+              "apps.package_name",
+              "apps.signing_cert_sha256",
+              jsonObjectFrom(
+                eb2
+                  .selectFrom("developers")
+                  .select(["developers.name", "developers.contact_email", "developers.review_mode", "developers.status"])
+                  .whereRef("developers.user_id", "=", "apps.developer_id"),
+              ).as("developer"),
+            ])
+            .whereRef("apps.id", "=", "app_releases.app_id"),
+        ).as("app"),
+      ])
+      .where("app_releases.id", "=", releaseId)
+      .executeTakeFirst();
+    if (!release) return { kind: "not_found" } as const;
+    // 公開済み・承認済みのリリースは検査結果で書き換えさせない
+    if (!["uploaded", "scanned", "rejected"].includes(release.status)) return { kind: "conflict" } as const;
 
-  const app = first<AppRow>(release.app as AppRow | AppRow[] | null);
-  if (!app) return { kind: "not_found" };
-  const developer = first<DeveloperRow>(app.developer);
+    const app = (release.app ?? null) as AppRow | null;
+    if (!app) return { kind: "not_found" } as const;
+    const developer = app.developer ?? null;
 
-  // 自動で公開してよいのは、審査方式が auto の、承認済みの開発者の、停止されていないアプリだけ
-  const mode: ReviewMode = developer?.review_mode === "auto" && developer.status === "approved" && app.status !== "suspended" ? "auto" : "manual";
+    // 自動で公開してよいのは、審査方式が auto の、承認済みの開発者の、停止されていないアプリだけ
+    const mode: ReviewMode = developer?.review_mode === "auto" && developer.status === "approved" && app.status !== "suspended" ? "auto" : "manual";
 
-  const { data: latest } = await supabase
-    .from("app_releases")
-    .select("version_code")
-    .eq("app_id", release.app_id)
-    .in("status", ["published", "approved"])
-    .order("version_code", { ascending: false })
-    .limit(1);
-  const latestCode = (latest?.[0] as { version_code: number | null } | undefined)?.version_code ?? null;
+    const latest = await trx
+      .selectFrom("app_releases")
+      .select("version_code")
+      .where("app_id", "=", release.app_id)
+      .where("status", "in", ["published", "approved"])
+      .orderBy("version_code", "desc")
+      .limit(1)
+      .executeTakeFirst();
+    const latestCode = latest?.version_code ?? null;
 
-  let decision = decideRelease(result, app, mode, { latestPublishedVersionCode: latestCode });
-  let { error } = await supabase.from("app_releases").update({ ...decision.columns, status: decision.status }).eq("id", releaseId);
-  if (error) {
-    // 同じ versionCode のリリースがすでにある(unique 制約)。開発者に分かる理由で却下する
-    if (isUniqueViolation(error)) {
+    let decision = decideRelease(result, app, mode, { latestPublishedVersionCode: latestCode });
+    // 一意制約の違反で失敗しても、同じトランザクションで却下として書き直せるよう、セーブポイントを置く
+    await sql`savepoint review_update`.execute(trx);
+    try {
+      await trx.updateTable("app_releases").set({ ...decision.columns, status: decision.status }).where("id", "=", releaseId).execute();
+    } catch (error) {
+      // 同じ versionCode のリリースがすでにある(unique 制約)。開発者に分かる理由で却下する
+      if (!isUniqueViolation(error as { code?: string; message: string })) throw error;
+      await sql`rollback to savepoint review_update`.execute(trx);
       const reason = `同じバージョンコード(${result.versionCode})のリリースがすでにあります。versionCode を上げてビルドし直してください`;
       decision = { status: "rejected", reason, columns: rejectedColumns(result, reason), verdict: decision.verdict, autoApproved: false };
-      ({ error } = await supabase.from("app_releases").update({ ...decision.columns, status: "rejected" }).eq("id", releaseId));
+      await trx.updateTable("app_releases").set({ ...decision.columns, status: "rejected" }).where("id", "=", releaseId).execute();
     }
-    if (error) throw error;
-  }
 
-  // 公開したリリースのアプリは、まだ非公開なら合わせて公開する(初めてのリリースを自動公開したとき)
-  if (decision.status === "published" && app.status !== "published") {
-    const { error: appError } = await supabase.from("apps").update({ status: "published" }).eq("id", release.app_id);
-    if (appError) throw appError;
-  }
+    // 公開したリリースのアプリは、まだ非公開なら合わせて公開する(初めてのリリースを自動公開したとき)
+    if (decision.status === "published" && app.status !== "published") {
+      await trx.updateTable("apps").set({ status: "published" }).where("id", "=", release.app_id).execute();
+    }
+    return { kind: "ok", app, developer, decision, mode } as const;
+  });
+  if (outcome.kind !== "ok") return outcome;
 
+  const { app, developer, decision, mode } = outcome;
   await notifyResult({ app, developer, result, decision, mode });
 
   return {
