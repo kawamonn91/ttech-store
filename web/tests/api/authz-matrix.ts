@@ -11,8 +11,8 @@ export interface MatrixRow {
   via: "bearer" | "cookie";    // その API がどちらでログインを受け付けるか
   path: (fx: Fixtures) => string;
   body?: (fx: Fixtures) => unknown;
-  /** multipart で送る(開発者のアイコンの追加) */
-  form?: "icon";
+  /** icon: multipart で送る(開発者のアイコンの追加)。rawPng: 本文を PNG そのものにする(日記の写真) */
+  form?: "icon" | "rawPng";
   destructive?: boolean;       // 呼ぶとデータが変わるなら true(前に resetFixtures する)
   /** 人物ごとに作り直す(前の人物の呼び出しで、次の人物がログインできなくなる行。アカウント削除) */
   resetEach?: boolean;
@@ -77,6 +77,26 @@ export const MATRIX: MatrixRow[] = [
   // ---------------------------------------------------------------- 内部(署名つきの呼び出しは flows/internal.test.ts)
   row("internal/notify", "POST", "bearer", { path: () => "/api/internal/notify", body: (fx) => ({ kind: "diary_report", id: fx.reports.diaryReportId }) }),
   row("internal/releases/[id]/scan", "POST", "bearer", { path: (fx) => `/api/internal/releases/${fx.apps.published.pendingReleaseId}/scan`, body: () => ({}) }),
+
+  // ---------------------------------------------------------------- 日記アプリ(Bearer のみ)
+  row("v1/diary/account", "DELETE", "bearer", { path: () => "/api/v1/diary/account", destructive: true, resetEach: true }),
+  row("v1/diary/blocks", "GET", "bearer", { path: () => "/api/v1/diary/blocks" }),
+  row("v1/diary/blocks", "POST", "bearer", { path: () => "/api/v1/diary/blocks", body: (fx) => ({ user_id: fx.personas.user4.id }), destructive: true }),
+  row("v1/diary/blocks/[userId]", "DELETE", "bearer", { path: (fx) => `/api/v1/diary/blocks/${fx.personas.user5.id}`, destructive: true }),
+  row("v1/diary/entries", "GET", "bearer", { path: () => "/api/v1/diary/entries?scope=timeline" }),
+  row("v1/diary/entries", "POST", "bearer", { path: () => "/api/v1/diary/entries", body: () => ({ id: crypto.randomUUID(), body: "権限の表", visibility: "public" }), destructive: true }),
+  row("v1/diary/entries", "PUT", "bearer", { path: () => "/api/v1/diary/entries", body: () => [{ id: crypto.randomUUID(), entry_date: "2026-01-01", body: "復元", visibility: "private" }], destructive: true }),
+  row("v1/diary/entries/[id]", "DELETE", "bearer", { path: (fx) => `/api/v1/diary/entries/${fx.diary.user1PublicEntryId}`, destructive: true }),
+  row("v1/diary/friendships", "GET", "bearer", { path: () => "/api/v1/diary/friendships" }),
+  row("v1/diary/friendships", "POST", "bearer", { path: () => "/api/v1/diary/friendships", body: (fx) => ({ addressee_id: fx.personas.user4.id }), destructive: true }),
+  row("v1/diary/friendships/[id]", "PATCH", "bearer", { path: (fx) => `/api/v1/diary/friendships/${fx.diary.user1User2FriendshipId}`, body: () => ({ status: "declined" }), destructive: true }),
+  row("v1/diary/friendships/[id]", "DELETE", "bearer", { path: (fx) => `/api/v1/diary/friendships/${fx.diary.user1User2FriendshipId}`, destructive: true }),
+  row("v1/diary/me", "GET", "bearer", { path: () => "/api/v1/diary/me" }),
+  row("v1/diary/photos", "POST", "bearer", { path: () => `/api/v1/diary/photos?entry_id=${crypto.randomUUID()}`, form: "rawPng" }),
+  row("v1/diary/photos/[...path]", "GET", "bearer", { path: (fx) => `/api/v1/diary/photos/diary/${fx.personas.user1.id}/${fx.diary.user1PublicEntryId}.png` }),
+  row("v1/diary/profiles", "GET", "bearer", { path: (fx) => `/api/v1/diary/profiles?ids=${fx.personas.user1.id},${fx.personas.user2.id}` }),
+  row("v1/diary/reports", "POST", "bearer", { path: () => "/api/v1/diary/reports", body: (fx) => ({ entry_id: fx.diary.user1PublicEntryId, reason: "spam" }), destructive: true }),
+  row("v1/me/account", "GET", "bearer", { path: () => "/api/v1/me/account" }),
 
   // ---------------------------------------------------------------- 公開
   row("v1/apps", "GET", "bearer", { path: () => "/api/v1/apps" }),

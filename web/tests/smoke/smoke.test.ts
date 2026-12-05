@@ -18,7 +18,9 @@ for (const line of readFileSync(path.join(webRoot, ".env.prod.local"), "utf8").s
   if (WANT.includes(k)) env[k] = line.slice(i + 1).trim().replace(/^"|"$/g, "");
 }
 if (env.SMOKE_AUTH_DRIVER) process.env.AUTH_DRIVER = env.SMOKE_AUTH_DRIVER;
-if (env.SMOKE_DIARY_DRIVER) process.env.DIARY_DRIVER = env.SMOKE_DIARY_DRIVER;
+// 日記の呼び方は、その場の環境変数 SMOKE_DIARY_DRIVER を .env.prod.local より優先する(古い版と新しい版のアプリの両方を確かめるため)
+const diaryDriverName = process.env.SMOKE_DIARY_DRIVER || env.SMOKE_DIARY_DRIVER;
+if (diaryDriverName) process.env.DIARY_DRIVER = diaryDriverName;
 
 const SITE = "https://store.kawamonn.com";
 const supa = env.NEXT_PUBLIC_SUPABASE_URL;
@@ -90,7 +92,7 @@ describe("スモーク用の一般ユーザー", () => {
     me = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub;
   });
   afterAll(async () => {
-    const d = diaryDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, token: async () => token, userId: () => me });
+    const d = diaryDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, token: async () => token, userId: () => me, apiBase: SITE });
     for (const id of created) await d.deleteEntry("smoke-user", id);
   });
 
@@ -100,8 +102,14 @@ describe("スモーク用の一般ユーザー", () => {
     expect(r.json[0]).toMatchObject({ id: me, role: "user" });
   });
 
+  it("ストアアプリのマイページの API が読める", async () => {
+    const r = await get("/api/v1/me/account", { Authorization: `Bearer ${token}` });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ role: "user", pending_releases: [] });
+  });
+
   it("日記に投稿して、自分のタイムラインに出て、消せる", async () => {
-    const d = diaryDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, token: async () => token, userId: () => me });
+    const d = diaryDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, token: async () => token, userId: () => me, apiBase: SITE });
     const id = await d.createEntry("smoke-user", { body: "スモークテストの投稿(自動で消えます)", visibility: "private" });
     created.push(id);
     expect((await d.timeline("smoke-user", 20)).some((e) => e.id === id)).toBe(true);

@@ -41,6 +41,9 @@ async function call(row: MatrixRow, role: Role): Promise<number> {
     form.set("kind", "icon");
     form.set("file", new Blob([new Uint8Array(await iconPng())], { type: "image/png" }), "icon.png");
     body = form;
+  } else if (row.form === "rawPng") {
+    body = new Uint8Array(await iconPng());
+    headers["Content-Type"] = "image/png";
   } else if (row.body) {
     body = JSON.stringify(row.body(fx));
     headers["Content-Type"] = "application/json";
