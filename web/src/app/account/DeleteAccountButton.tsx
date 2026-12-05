@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { callApi } from "@/lib/client-api";
-import { browserClient } from "@/lib/supabase-browser";
+import { authClient } from "@/lib/auth-client";
 
 export function DeleteAccountButton({ hasApps }: { hasApps: boolean }) {
   const router = useRouter();
@@ -20,7 +20,8 @@ export function DeleteAccountButton({ hasApps }: { hasApps: boolean }) {
       setBusy(false);
       return;
     }
-    await browserClient().auth.signOut();
+    // アカウントと一緒にセッションも消えている。残った Cookie を片付ける
+    await authClient.signOut().catch(() => undefined);
     router.push("/");
     router.refresh();
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { browserClient } from "@/lib/supabase-browser";
+import { authClient } from "@/lib/auth-client";
 
 export function LogoutButton() {
   const router = useRouter();
@@ -9,7 +9,7 @@ export function LogoutButton() {
     <button
       className="underline"
       onClick={async () => {
-        await browserClient().auth.signOut();
+        await authClient.signOut();
         router.push("/admin/login");
         router.refresh();
       }}
