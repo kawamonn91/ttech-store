@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     if (!type.magic.every((b, i) => body[i] === b)) return jsonError("写真は JPEG か PNG にしてください", 400);
 
     // BAN 中の人は上げられない(投稿もできないので、置き場だけ埋まるのを防ぐ)
-    const banned = await asDiaryUser(user, async (trx) => (await sql<{ b: boolean }>`select public.is_banned() as b`.execute(trx)).rows[0]?.b);
+    const banned = await asDiaryUser(user, async (trx) => Boolean((await trx.selectFrom("profiles").select("banned_at").where("id", "=", user.id).executeTakeFirst())?.banned_at));
     if (banned) return jsonError("この操作はできません", 403);
 
     const path = `diary/${user.id}/${entryId.toLowerCase()}.${type.ext}`;

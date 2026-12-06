@@ -27,24 +27,24 @@ Web のどこでその表・関数を使っているか、RLS をやめたあと
 | diary_blocks | diary_blocks_select | SELECT | blocker_id = me | `diary/blocks` GET | `where blocker_id = me`(済み) |
 | diary_blocks | diary_blocks_insert | INSERT | blocker_id = me | 関数 `diary_block_user` の中だけ | 関数の新しい版(`_as`)が `p_actor` を使う |
 | diary_blocks | diary_blocks_delete | DELETE | blocker_id = me | `diary/blocks/[userId]` DELETE | `where blocker_id = me`(済み) |
-| diary_blocks | diary_blocks_not_banned | ALL | not is_banned() | 上の全部 | **足す**: `withDiaryUser` の入口で、BAN 中なら 403(下の「BAN」) |
-| diary_entries | diary_entries_select | SELECT | 自分の投稿か、ブロックの関係が無く(メンションされている・公開・友達限定で友達) | `diary/entries` GET(timeline)、`diary/photos/[...path]` GET、関数 `diary_report_entry` | **足す**: `authz.ts` の `diaryEntryVisibleTo(eb, me)` を `where` に。BAN の人の投稿を外す条件(`not_banned` の using)も同じ関数に入れる |
+| diary_blocks | diary_blocks_not_banned | ALL | not is_banned() | 上の全部 | ログインの判定(BAN 中は 401) |
+| diary_entries | diary_entries_select | SELECT | 自分の投稿か、ブロックの関係が無く(メンションされている・公開・友達限定で友達) | `diary/entries` GET(timeline)、`diary/photos/[...path]` GET、関数 `diary_report_entry` | **足す**: `authz.ts` の `diaryEntryVisibleTo(me)` を `where` に。BAN の人の投稿を外す条件(`not_banned` の using)も同じ関数に入れる |
 | diary_entries | diary_entries_insert | INSERT | user_id = me | `diary/entries` POST・PUT | `user_id: user.id` を入れている(済み) |
 | diary_entries | diary_entries_update | UPDATE | user_id = me(前後とも) | `diary/entries` PUT の `on conflict do update` | **足す**: 上書きは `where diary_entries.user_id = me` のときだけ(他人の id を送られたら、その行は更新しない) |
 | diary_entries | diary_entries_delete | DELETE | user_id = me | `diary/entries/[id]` DELETE | **足す**: `where user_id = me` |
-| diary_entries | diary_entries_not_banned | ALL | 自分が BAN でない。読むときは BAN の人の投稿を外す(自分のは除く) | 上の全部 | 入口の BAN の判定と、`diaryEntryVisibleTo` |
+| diary_entries | diary_entries_not_banned | ALL | 自分が BAN でない。読むときは BAN の人の投稿を外す(自分のは除く) | 上の全部 | ログインの判定(BAN 中は 401)と、`diaryEntryVisibleTo` |
 | diary_friendships | diary_friendships_select | SELECT | requester_id = me or addressee_id = me | `diary/friendships` GET | `where requester_id = me or addressee_id = me`(済み) |
 | diary_friendships | diary_friendships_insert | INSERT | requester_id = me・status pending・responded_at null・BAN でない・ブロックの関係が無い | `diary/friendships` POST | **足す**: 挿入の前に `diary_blocked_between(me, addressee)` の判定(関係があれば 403)。他の列は既定値と `requester_id: user.id`(済み) |
 | diary_friendships | diary_friendships_update | UPDATE | addressee_id = me | `diary/friendships/[id]` PATCH | **足す**: `where addressee_id = me` |
 | diary_friendships | diary_friendships_delete | DELETE | requester か addressee が me | `diary/friendships/[id]` DELETE | **足す**: `where (requester_id = me or addressee_id = me)` |
-| diary_friendships | diary_friendships_not_banned | ALL | not is_banned() | 上の全部 | 入口の BAN の判定 |
+| diary_friendships | diary_friendships_not_banned | ALL | not is_banned() | 上の全部 | ログインの判定(BAN 中は 401) |
 | diary_reports | diary_reports_select | SELECT | reporter_id = me | Web では読んでいない(管理画面は service) | なし |
 | diary_reports | diary_reports_not_banned | ALL | not is_banned() | 関数 `diary_report_entry` の中だけ | 関数の新しい版が判定(元と同じ) |
 | mfa_totp | mfa_totp_auth | ALL | ttech_auth だけ | ログイン | ロールの権限(済み) |
 | profiles | profiles_admin_all | ALL | is_admin() | service(管理画面) | `getAdminUser()`(済み) |
 | profiles | profiles_select | SELECT | id = me or is_admin() | `account/page.tsx`、`api/v1/me/account` | `where id = me`(済み) |
 | profiles | profiles_select_auth | SELECT | ttech_auth | ログイン | ロールの権限(済み) |
-| profiles | profiles_update_self | UPDATE | id = me and not is_banned() | `api/account/profile` PATCH | `where id = me`(済み)。**足す**: BAN 中なら 403(今は RLS で0行 → 403「更新できませんでした」。同じ応答にする) |
+| profiles | profiles_update_self | UPDATE | id = me and not is_banned() | `api/account/profile` PATCH | `where id = me`(済み)。BAN 中はログインの判定で 401(済み) |
 | review_reports | review_reports_admin_all・insert・not_banned | ALL・INSERT | 管理者・reporter_id = me・BAN でない | Web では利用者の権限で使っていない(管理画面は service) | なし |
 | reviews | reviews_* (7件) | ALL・SELECT・INSERT・UPDATE・DELETE | 管理者・自分の・visible | Web では利用者の権限で使っていない(レビューの投稿の画面・API は無い。管理画面は service) | なし |
 
@@ -52,7 +52,7 @@ Web のどこでその表・関数を使っているか、RLS をやめたあと
 
 | ビュー | 中の条件 | Web の場所 | コードに書く判定 |
 |---|---|---|---|
-| diary_public_profiles | `banned_at is null and not is_banned()` | `diary/me` GET、`diary/profiles` GET(ids) | 入口の BAN の判定があるので、`is_banned()` を外したビューか、`profiles` を `banned_at is null` で直接読む(7-2 で直接読む形に変える) |
+| diary_public_profiles | `banned_at is null and not is_banned()` | `diary/me` GET、`diary/profiles` GET(ids・friend_code) | 7-2 で `not is_banned()` を外したビューにする(下の「BAN の扱い」)。そのまま使う |
 | latest_releases | 公開のリリースと公開のアプリ | `catalog.ts` | 上の `releases_select_public` と同じ。済み |
 
 ## 関数(security definer か、auth.uid() などを使うもの)
@@ -64,16 +64,22 @@ Web のどこでその表・関数を使っているか、RLS をやめたあと
 | diary_blocked_between(a, b) | 使う(同上) | ポリシーと関数の中 | 同上(`exists (select 1 from diary_blocks where ...)`) |
 | diary_block_user(p_target) | 使う | `diary/blocks` POST | 新しい版 `diary_block_user_as(p_actor, p_target)` を呼ぶ |
 | diary_delete_my_account() | 使う | `diary/account` DELETE | 新しい版 `diary_delete_account_as(p_actor)` を呼ぶ |
-| diary_find_by_friend_code(p_code) | 使う | `diary/profiles` GET(friend_code) | 新しい版 `diary_find_by_friend_code_as(p_actor, p_code)` |
+| diary_find_by_friend_code(p_code) | 使う | `diary/profiles` GET(friend_code) | ビュー `diary_public_profiles` を `friend_code` で引く(下の「7-2 で手順書と変えたこと」)。7-6 で消す |
 | diary_report_entry(p_entry_id, p_reason, p_detail) | 使う | `diary/reports` POST | 新しい版 `diary_report_entry_as(p_actor, ...)` |
 | enforce_release_signing・handle_new_ba_user・handle_new_user・refresh_app_rating | | トリガー | そのまま(RLS と関係ない) |
 | is_admin() | 使う | ポリシーの中だけ(Web は `current-user.ts` の同じ決まり) | 済み |
 | is_approved_developer() | 使う | Web は呼んでいない(`developer.ts` がコードで判定) | 済み。7-6 で消す |
-| is_banned() | 使う | `diary/photos` POST、ポリシー・ビュー・関数の中 | **足す**: `authz.ts` の `isBanned(trx, me)`(`profiles.banned_at is not null`)。`withDiaryUser` の入口で使う |
+| is_banned() | 使う | `diary/photos` POST、ポリシー・ビュー・関数の中 | ログインの判定が受け持つ(下の「BAN の扱い」)。`diary/photos` POST は `profiles.banned_at` を直接読む |
 | is_user_banned(p_user) | | ポリシーと関数の中 | そのまま使える(`auth.uid()` を使わない) |
 | record_download | | service | 済み |
 
-## BAN の扱い(日記の API)
+## BAN の扱い
 
-RLS では、BAN 中の人は日記の表の読み書きがすべて0行か拒否(42501 → 403「この操作はできません」)になる。コードでは `withDiaryUser` の入口で `isBanned` を確かめる。
-ただし応答は今と同じにする(API テストの期待値を変えない)。例えば今、BAN 中の人の GET は 200 と空の一覧、書き込みは 403 なので、7-2 では読み取りは空を返し、書き込みは 403 にする(各 API の期待値に合わせる)。
+BAN 中の人は、ログインの時点で断っている(`current-user.ts` の `isBanned`。Cookie でも Bearer でも 401。権限の表の `banned` の列)。
+なので、ポリシーの「自分が BAN 中でない」(`*_not_banned`・`profiles_update_self` など)は、コードではログインの判定が受け持つ。
+コードで足すのは「**他の人**が BAN 中なら、その人の投稿・プロフィールを見せない」の方だけ(`diaryEntryVisibleTo`・`diary_public_profiles`)。
+
+## 7-2 で手順書と変えたこと
+
+- `diary_find_by_friend_code` の新しい版は作らず、`diary_public_profiles` を友達コードで引く形にした(条件は同じ: BAN 中の人は出ない・空のコードは0件)。
+- `diary_public_profiles` は、`not is_banned()`(見る人が BAN 中なら空)を外して作り直した(BAN 中の人はログインできないので結果は同じ。`auth.uid()` を使わないビューにするため)。

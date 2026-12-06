@@ -5,7 +5,7 @@ import { jsonError } from "@/lib/http";
 import { deleteObject, listKeys, mediaKey } from "@/lib/r2";
 
 /**
- * アカウントと、それに紐づくすべてのデータを消す(関数 diary_delete_my_account。開発者・管理者は関数が断る)。
+ * アカウントと、それに紐づくすべてのデータを消す(関数 diary_delete_account_as。開発者・管理者は関数が断る)。
  * 写真は DB からは消せないので先に消し、失敗したらアカウントは消さない(ファイルだけが残るのを避けるため)。
  */
 export async function DELETE(request: Request) {
@@ -27,7 +27,7 @@ export async function DELETE(request: Request) {
       console.error("diary account photos delete failed", e);
       return jsonError("写真を削除できませんでした。時間をおいてもう一度お試しください", 500);
     }
-    await asDiaryUser(user, (trx) => sql`select public.diary_delete_my_account()`.execute(trx));
+    await asDiaryUser(user, (trx) => sql`select public.diary_delete_account_as(${user.id})`.execute(trx));
     return noContent();
   });
 }
