@@ -64,14 +64,6 @@ describe("DB の入口(asAnon・asUser・asService)", () => {
     });
   });
 
-  // RLS そのものを確かめる試験なので、RLS を切った試験(test:api:no-rls)では飛ばす。RLS を消すとき(フェーズ7 の 7-6)に消す
-  it.skipIf(process.env.DISABLE_RLS === "1")("権限が効く: 下書きのアプリは未ログインでは読めず、持ち主と service では読める", async () => {
-    const read = (trx: import("../../src/lib/db").Db) => trx.selectFrom("apps").select("slug").where("slug", "=", "fx-draft").execute();
-    expect(await db.asAnon(read)).toEqual([]);
-    expect(await db.asUser({ id: fx.personas.dev1.id, aal: "aal1" }, read)).toEqual([{ slug: "fx-draft" }]);
-    expect(await db.asService(read)).toEqual([{ slug: "fx-draft" }]);
-  });
-
   it("設定がトランザクションの外に漏れない(接続が1本のプールで、ユーザーの直後に未ログイン)", async () => {
     const holder = globalThis as unknown as { ttechDb?: Kysely<unknown> };
     const previous = holder.ttechDb;
@@ -95,11 +87,13 @@ describe("DB の入口(asAnon・asUser・asService)", () => {
     }
   });
 
-  it("ロールを切り替えなければ何も読めない", async () => {
+  // フェーズ7 の 7-5 から、Web のロールは表に直接の権限を持つ(判定は Web のコード)。表の作成や削除はできない
+  it("Web のロールは表を直接読めるが、表の作成はできない", async () => {
     const client = new pg.Client({ connectionString: env.DATABASE_URL });
     await client.connect();
     try {
-      await expect(client.query("select * from public.apps")).rejects.toMatchObject({ code: "42501" });
+      await expect(client.query("select count(*) from public.apps")).resolves.toBeTruthy();
+      await expect(client.query("create table public.ttech_web_should_not_create (id int)")).rejects.toMatchObject({ code: "42501" });
     } finally {
       await client.end();
     }

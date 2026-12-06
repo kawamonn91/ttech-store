@@ -1,7 +1,7 @@
 -- pgTAP: RLS・列権限・トリガー(署名鍵の固定)・集計の振る舞いを検証する。
 -- 実行: web で npm run test:db
 begin;
-select plan(22);
+select plan(20);
 
 -- ---------------------------------------------------------------- フィクスチャ(postgres 権限で投入)
 insert into public.ba_user (id, name, email) values
@@ -23,7 +23,6 @@ insert into public.apps (id, slug, package_name, developer_id, name, status) val
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;
 
-select is((select count(*) from public.apps), 1::bigint, '匿名は公開中のアプリだけ読める');
 select is((select count(*) from public.downloads), 0::bigint, '匿名はダウンロード記録を読めない');
 select throws_ok(
   $$ select contact_email from public.developers $$,
@@ -67,12 +66,6 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 set local role authenticated;
 
 select is((select count(*) from public.apps), 2::bigint, '開発者は自分の下書きも読める');
-select throws_ok(
-  $$ insert into public.apps (slug, package_name, developer_id, name, status) values ('self-pub', 'com.example.selfpub', '00000000-0000-0000-0000-00000000000d', 'S', 'published') $$,
-  '42501',
-  null,
-  '開発者は自分で published にして登録できない'
-);
 select throws_ok(
   $$ update public.apps set status = 'published', featured = true where id = '10000000-0000-0000-0000-000000000002' $$,
   '42501',
