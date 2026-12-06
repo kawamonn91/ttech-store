@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
     const { entry_id, reason, detail } = parsed.data;
     const before = await findMyReport(user.id, entry_id);
-    await asDiaryUser(user, (trx) => sql`select public.diary_report_entry(${entry_id}, ${reason}, ${detail ?? null})`.execute(trx));
+    await asDiaryUser(user, (trx) => sql`select public.diary_report_entry_as(${user.id}, ${entry_id}, ${reason}, ${detail ?? null})`.execute(trx));
     if (!before) {
       const created = await findMyReport(user.id, entry_id);
       if (created) await notifyAdmin("diary_report", created.id);

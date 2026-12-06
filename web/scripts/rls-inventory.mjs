@@ -17,11 +17,14 @@ await db.connect();
 try {
   const policies = (await db.query(
     `select schemaname, tablename, policyname, cmd, roles::text as roles, qual, with_check
-     from pg_policies where schemaname in ('public', 'storage') order by schemaname, tablename, policyname`,
+     from pg_policies where schemaname in ('public', 'private') order by schemaname, tablename, policyname`,
   )).rows;
   const definers = (await db.query(
-    `select proname, pg_get_function_identity_arguments(oid) as args from pg_proc
-     where prosecdef and pronamespace = 'public'::regnamespace order by proname, args`,
+    `select n.nspname || '.' || p.proname as proname, pg_get_function_identity_arguments(p.oid) as args, p.prosecdef as definer,
+            (p.prosrc like '%auth.uid()%' or p.prosrc like '%auth.jwt()%' or p.prosrc like '%auth.role()%') as uses_auth
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname in ('public', 'private') and (p.prosecdef or (p.prosrc like '%auth.uid()%' or p.prosrc like '%auth.jwt()%' or p.prosrc like '%auth.role()%'))
+     order by 1, 2`,
   )).rows;
   const lines = [
     "# RLS ポリシーの一覧",
@@ -34,11 +37,11 @@ try {
     "|---|---|---|---|---|---|---|",
     ...policies.map((p) => `| ${[p.schemaname, p.tablename, p.policyname, p.cmd, p.roles, p.qual, p.with_check].map(cell).join(" | ")} |`),
     "",
-    `## security definer の関数(public): ${definers.length} 件`,
+    `## security definer か、auth.uid() などを使う関数(public・private): ${definers.length} 件`,
     "",
-    "| 関数 | 引数 |",
-    "|---|---|",
-    ...definers.map((f) => `| ${cell(f.proname)} | ${cell(f.args)} |`),
+    "| 関数 | 引数 | security definer | auth.uid() などを使う |",
+    "|---|---|---|---|",
+    ...definers.map((f) => `| ${cell(f.proname)} | ${cell(f.args)} | ${f.definer ? "はい" : ""} | ${f.uses_auth ? "はい" : ""} |`),
     "",
   ];
   writeFileSync(path.resolve(webRoot, "..", "docs", "supabase-removal", "rls-inventory.md"), lines.join("\n"));

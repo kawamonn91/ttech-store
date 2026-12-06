@@ -1,9 +1,10 @@
 import { sql } from "kysely";
 import { asDiaryUser, created, entryInput, readJson, restoreInput, withDiaryUser } from "@/lib/diary-api";
 import { jsonError, jsonOk } from "@/lib/http";
+import { diaryEntryVisibleTo } from "@/lib/authz";
 
 /**
- * 日記の投稿の一覧。scope=timeline(既定): 見える投稿すべて(公開範囲は RLS が決める)。scope=mine: 自分の投稿だけ。
+ * 日記の投稿の一覧。scope=timeline(既定): 見える投稿すべて(公開範囲は authz.ts の diaryEntryVisibleTo)。scope=mine: 自分の投稿だけ。
  * 行は diary_entries の全列(PostgREST の select=* と同じ形)。
  */
 export async function GET(request: Request) {
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
 
     const rows = await asDiaryUser(user, (trx) => {
       if (scope === "mine") return trx.selectFrom("diary_entries").selectAll().where("user_id", "=", user.id).orderBy("entry_date", "desc").execute();
-      return trx.selectFrom("diary_entries").selectAll().orderBy("entry_date", "desc").orderBy("created_at", "desc").limit(limit).execute();
+      return trx.selectFrom("diary_entries").selectAll().where(diaryEntryVisibleTo(user.id)).orderBy("entry_date", "desc").orderBy("created_at", "desc").limit(limit).execute();
     });
     return jsonOk(rows);
   });
@@ -44,6 +45,11 @@ export async function PUT(request: Request) {
     const parsed = restoreInput(user.id).safeParse(await readJson(request));
     if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? "リクエストが不正です", 400);
     if (parsed.data.length === 0) return jsonOk({});
+    // 他人の投稿と同じ id は上書きしない(RLS の diary_entries_update と同じく、拒否 = 403)
+    const othersRow = await asDiaryUser(user, (trx) =>
+      trx.selectFrom("diary_entries").select("id").where("id", "in", parsed.data.map((e) => e.id)).where("user_id", "<>", user.id).limit(1).executeTakeFirst(),
+    );
+    if (othersRow) return jsonError("この操作はできません", 403);
     await asDiaryUser(user, (trx) =>
       trx
         .insertInto("diary_entries")

@@ -64,7 +64,8 @@ describe("DB の入口(asAnon・asUser・asService)", () => {
     });
   });
 
-  it("権限が効く: 下書きのアプリは未ログインでは読めず、持ち主と service では読める", async () => {
+  // RLS そのものを確かめる試験なので、RLS を切った試験(test:api:no-rls)では飛ばす。RLS を消すとき(フェーズ7 の 7-6)に消す
+  it.skipIf(process.env.DISABLE_RLS === "1")("権限が効く: 下書きのアプリは未ログインでは読めず、持ち主と service では読める", async () => {
     const read = (trx: import("../../src/lib/db").Db) => trx.selectFrom("apps").select("slug").where("slug", "=", "fx-draft").execute();
     expect(await db.asAnon(read)).toEqual([]);
     expect(await db.asUser({ id: fx.personas.dev1.id, aal: "aal1" }, read)).toEqual([{ slug: "fx-draft" }]);

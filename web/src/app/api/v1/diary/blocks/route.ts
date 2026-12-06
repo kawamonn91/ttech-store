@@ -15,12 +15,12 @@ export async function GET(request: Request) {
 
 const Body = z.object({ user_id: uuidSchema });
 
-/** ブロックする(友達関係も消える。関数 diary_block_user) */
+/** ブロックする(友達関係も消える。関数 diary_block_user_as) */
 export async function POST(request: Request) {
   return withDiaryUser(request, async (user) => {
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
-    await asDiaryUser(user, (trx) => sql`select public.diary_block_user(${parsed.data.user_id})`.execute(trx));
+    await asDiaryUser(user, (trx) => sql`select public.diary_block_user_as(${user.id}, ${parsed.data.user_id})`.execute(trx));
     return noContent();
   });
 }

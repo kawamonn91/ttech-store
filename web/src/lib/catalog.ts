@@ -14,7 +14,8 @@ import {
 } from "./dto";
 
 /**
- * 公開カタログの読み取り。anon 権限で叩くので、RLS により published のものしか返らない。
+ * 公開カタログの読み取り。公開中(published)で管理者専用でないアプリと、承認済みの開発者の名前だけを返す
+ * (RLS の apps_select_public・developers_select_public と同じ。docs/supabase-removal/authz-map.md)。
  * Web ページと /api/v1 の両方がここを使う。
  */
 
@@ -33,7 +34,9 @@ function appQuery(trx: Db) {
     "apps.rating_avg",
     "apps.rating_count",
     jsonObjectFrom(eb.selectFrom("categories").select(["categories.slug", "categories.name"]).whereRef("categories.id", "=", "apps.category_id")).as("category"),
-    jsonObjectFrom(eb.selectFrom("developers").select(["developers.name"]).whereRef("developers.user_id", "=", "apps.developer_id")).as("developer"),
+    jsonObjectFrom(
+      eb.selectFrom("developers").select(["developers.name"]).whereRef("developers.user_id", "=", "apps.developer_id").where("developers.status", "=", "approved"),
+    ).as("developer"),
   ]);
 }
 
@@ -81,8 +84,8 @@ export async function listApps(opts: ListOptions = {}): Promise<{ items: AppSumm
     }
     const q = opts.q ? sanitizeQuery(opts.q) : "";
 
-    let query = appQuery(trx).where("apps.status", "=", "published");
-    let countQuery = trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("apps.status", "=", "published");
+    let query = appQuery(trx).where("apps.status", "=", "published").where("apps.admin_only", "=", false);
+    let countQuery = trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("apps.status", "=", "published").where("apps.admin_only", "=", false);
     if (categoryId !== undefined) {
       query = query.where("apps.category_id", "=", categoryId);
       countQuery = countQuery.where("apps.category_id", "=", categoryId);
@@ -126,7 +129,7 @@ export async function getHome() {
 /** 公開中のアプリ1件を、URL用の名前(slug)かパッケージ名で引く */
 async function getPublishedApp(column: "slug" | "package_name", value: string): Promise<AppDetailDto | null> {
   return asAnon(async (trx) => {
-    const row = (await appQuery(trx).where("apps.status", "=", "published").where(`apps.${column}`, "=", value).executeTakeFirst()) as unknown as AppRow | undefined;
+    const row = (await appQuery(trx).where("apps.status", "=", "published").where("apps.admin_only", "=", false).where(`apps.${column}`, "=", value).executeTakeFirst()) as unknown as AppRow | undefined;
     if (!row) return null;
     const latest = await latestByApp(trx, [row.id]);
     return toDetail(row, latest.get(row.id));
@@ -144,7 +147,7 @@ export function getAppByPackage(packageName: string): Promise<AppDetailDto | nul
 /** 更新チェック用: 公開中で最新リリースを持つ全アプリの軽量一覧 */
 export async function getIndex(): Promise<IndexEntryDto[]> {
   return asAnon(async (trx) => {
-    const rows = await trx.selectFrom("apps").select(["id", "slug", "package_name", "name", "icon_path"]).where("status", "=", "published").execute();
+    const rows = await trx.selectFrom("apps").select(["id", "slug", "package_name", "name", "icon_path"]).where("status", "=", "published").where("admin_only", "=", false).execute();
     const latest = await latestByApp(trx, rows.map((r) => r.id));
 
     const items: IndexEntryDto[] = [];

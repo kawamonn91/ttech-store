@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { asDiaryUser, created, readJson, uuidSchema, withDiaryUser } from "@/lib/diary-api";
 import { jsonError, jsonOk } from "@/lib/http";
+import { diaryBlockedBetween } from "@/lib/authz";
 
 /** 自分が関わる友達関係。status=accepted なら承認済みだけ(id・requester_id・addressee_id) */
 export async function GET(request: Request) {
@@ -22,7 +23,14 @@ export async function POST(request: Request) {
   return withDiaryUser(request, async (user) => {
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
-    await asDiaryUser(user, (trx) => trx.insertInto("diary_friendships").values({ requester_id: user.id, addressee_id: parsed.data.addressee_id }).execute());
+    // ブロックの関係がある相手には申請できない(RLS の diary_friendships_insert と同じく、拒否 = 403)
+    const blocked = await asDiaryUser(user, async (trx) => {
+      const row = await trx.selectNoFrom(diaryBlockedBetween(user.id, parsed.data.addressee_id).as("b")).executeTakeFirstOrThrow();
+      if (row.b) return true;
+      await trx.insertInto("diary_friendships").values({ requester_id: user.id, addressee_id: parsed.data.addressee_id }).execute();
+      return false;
+    });
+    if (blocked) return jsonError("この操作はできません", 403);
     return created();
   });
 }

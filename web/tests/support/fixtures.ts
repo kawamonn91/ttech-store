@@ -94,6 +94,25 @@ export async function prepareDatabase(): Promise<void> {
   const env = readLocalEnv();
   assertLocal(env);
   await resetDatabase(env.DATABASE_ADMIN_URL);
+  if (process.env.DISABLE_RLS === "1") await disableRls(env.DATABASE_ADMIN_URL);
+}
+
+/**
+ * public・private の全部の表の RLS を切る(フェーズ7 の 7-3。npm run test:api:no-rls)。
+ * RLS が無くても、Web のコードの判定(src/lib/authz.ts など)だけで全テストが通ることを確かめるため。
+ */
+async function disableRls(adminUrl: string): Promise<void> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    await client.query(`do $$ declare r record; begin
+      for r in select schemaname, tablename from pg_tables where schemaname in ('public', 'private') and rowsecurity loop
+        execute format('alter table %I.%I disable row level security', r.schemaname, r.tablename);
+      end loop;
+    end $$`);
+  } finally {
+    await client.end();
+  }
 }
 
 /**
