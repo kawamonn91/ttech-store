@@ -77,6 +77,8 @@ const lines = {
   GITHUB_REPO: "",
   RESEND_API_KEY: "",
   ADMIN_NOTIFY_EMAIL: "",
+  // メールは送らず、このファイルに貯める(API テストが中身を確かめる)
+  MAIL_SINK_FILE: "tests/.mail-sink.jsonl",
   ADMIN_USER_ID: "",
 };
 const body = "# 手元の検証環境(npm run local-env で作り直せる)。本物のサービスにはつながない\n"

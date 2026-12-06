@@ -12,6 +12,7 @@
 
 # testing
 /coverage
+/tests/.mail-sink.jsonl
 
 # next.js
 /.next/

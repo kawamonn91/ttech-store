@@ -1,9 +1,9 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { asService, displayNames } from "./db";
-import type { MailMessage } from "./mail";
+import { MailNotConfiguredError, sendAdminMail, type MailMessage } from "./mail";
 import { stripControlChars } from "./text";
 
-/** DB(pg_net)が通知してくる出来事の種類。DB側の private.trg_notify_* と揃えること */
+/** 運営に知らせる出来事の種類(フェーズ5 までは DB の private.trg_notify_* からも届く) */
 export const NOTIFY_KINDS = ["diary_report", "review_report", "developer_application"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
@@ -321,4 +321,23 @@ export function developerReleaseMail(r: ReleaseReviewInfo): MailMessage {
       DEVELOPER_FOOTER,
     ),
   };
+}
+
+/**
+ * 運営に通知メールを送る。送れなくても呼び出し元の処理は失敗させない(ログに残すだけ)。
+ * これまで DB のトリガー → pg_net → /api/internal/notify で行っていたことを、書き込んだ Web の処理の中で直接行う。
+ * 応答を返す前に await すること(PM2 の1つのプロセスで動いていて、応答のあとに処理を続ける仕組みに頼らないため)。
+ */
+export async function notifyAdmin(kind: NotifyKind, id: string): Promise<void> {
+  try {
+    const message = await loadNotification(kind, id);
+    if (!message) {
+      console.warn(`通知の対象が見つかりません: ${kind} ${id}`);
+      return;
+    }
+    await sendAdminMail(message, fetch, { kind, id });
+  } catch (e) {
+    if (e instanceof MailNotConfiguredError) console.warn("運営への通知を送れません(メールが未設定):", kind, id);
+    else console.error("運営への通知を送れませんでした:", kind, id, e instanceof Error ? e.message : e);
+  }
 }

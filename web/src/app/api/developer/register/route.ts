@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     }
 
     // 運営への知らせ(参考)。送れなくても、登録は成功させる
-    await sendAdminMail(developerRegisteredMail({ name: body.data.name, contactEmail, website: body.data.website ?? null })).catch((e) => console.warn("開発者の登録の通知を送れませんでした:", e instanceof Error ? e.message : e));
+    await sendAdminMail(developerRegisteredMail({ name: body.data.name, contactEmail, website: body.data.website ?? null }), fetch, { kind: "developer_registered", id: user.id }).catch((e) => console.warn("開発者の登録の通知を送れませんでした:", e instanceof Error ? e.message : e));
 
     return jsonOk({ ok: true });
   } catch (e) {

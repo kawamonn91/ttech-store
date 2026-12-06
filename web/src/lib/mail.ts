@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { env } from "./env";
 
 export interface MailMessage {
@@ -21,8 +22,27 @@ async function sendWithResend(apiKey: string, to: string, message: MailMessage, 
   if (!res.ok) throw new Error(`メール送信に失敗しました (${res.status}): ${await res.text().catch(() => "")}`);
 }
 
+/** テストで、送ったメールを見分けるための印(種類と対象の ID)。本番の送信には使わない */
+export interface MailTag {
+  kind: string;
+  id: string;
+}
+
+/**
+ * テストのときだけ使う受け口。環境変数 MAIL_SINK_FILE があれば、実際には送らず、そのファイルに JSON を1行ずつ追記する
+ * (本番では設定しない。手元の検証環境は write-local-env.mjs が設定する)。
+ */
+function writeToSink(to: string, message: MailMessage, tag?: MailTag): boolean {
+  const file = process.env.MAIL_SINK_FILE;
+  if (!file) return false;
+  appendFileSync(file, `${JSON.stringify({ to, subject: message.subject, text: message.text, ...tag })}
+`);
+  return true;
+}
+
 /** 運営(管理者)宛のメールを送る */
-export async function sendAdminMail(message: MailMessage, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function sendAdminMail(message: MailMessage, fetchImpl: typeof fetch = fetch, tag?: MailTag): Promise<void> {
+  if (writeToSink("(admin)", message, tag)) return;
   const to = env.adminNotifyEmail();
   if (!to) throw new MailNotConfiguredError("RESEND_API_KEY / ADMIN_NOTIFY_EMAIL が未設定です");
   await sendMailTo(to, message, fetchImpl);
@@ -33,7 +53,8 @@ export async function sendAdminMail(message: MailMessage, fetchImpl: typeof fetc
  * Resend が自分のアカウントのメールアドレス宛にしか送らせないため、他人宛は失敗する。
  * 呼び出し側は、失敗しても本来の処理(審査の結果の反映など)を止めないこと。
  */
-export async function sendMailTo(to: string, message: MailMessage, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function sendMailTo(to: string, message: MailMessage, fetchImpl: typeof fetch = fetch, tag?: MailTag): Promise<void> {
+  if (writeToSink(to, message, tag)) return;
   const apiKey = env.resendApiKey();
   if (!apiKey) throw new MailNotConfiguredError("RESEND_API_KEY が未設定です");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error("宛先のメールアドレスが不正です");
