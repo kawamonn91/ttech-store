@@ -380,4 +380,4 @@ npm run test:smoke
 | 6-5 | 2026-12-06 | スキーマの違い: 1つの CHECK 制約の括弧の付け方だけ(`apps_text_length`。意味は同じ。PostgreSQL 15 と 17 の書き出し方の違い)/ 行数の比較: 18個の表で一致(`ops.applied_migrations` は除く)。写したデータで手元の Web にスモーク 16件合格(管理者の2段階認証の確認のため、本番の `MFA_ENCRYPTION_KEY` を表示せずに手元の Web にだけ渡した)。手元の DB はその後消した |
 | 6-6 | 2026-12-06 | A: `ttech-db`(PostgreSQL 15.20、127.0.0.1:54330)。起動直後の確認が早すぎて1回失敗したので、`new-db-up.sh` に待ちを足した / B: バックアップ `20261206T075532Z-phase6-cutover`、row counts match / C: **手順書との違い**: 接続先を変えたあと、組み立て直しはせず Web を起動し直した(接続先は起動のときに読むため)。スモーク 16件合格、新しい DB への接続 ttech_web 10・ttech_auth 1、古い DB へは 0 / D: Supabase の5つのコンテナを停止、スモーク 16件合格 / E: `.env.prod.local` を 54330・`ttech-db` に、トンネル経由の接続を確認。停止していた時間: 約9秒(16:55:35〜16:55:44) |
 | 6-7 | 2026-12-06 | `b6a36f1`。setup.md の DB の節・`db-migration.md`(名前を変えた)・admin.md・developer-platform.md・README・web/README・AGENTS.md |
-| 6-8 | 2026-12-06 | 持ち主への依頼は最終報告で伝えた。2週間後の片付け: 2026-12-20 以降 |
+| 6-8 | 2026-12-06 | 完了。クラウドの Supabase プロジェクトを削除し一覧が空なのを確認。手元の `web/.env.cloud.local`・`supabase/` をごみ箱へ移動。本番はバックアップ `20261206T091214Z-phase6-final` 取得後に古い Supabase のコンテナとデータを削除しスモーク 16件合格、12月5日以前の古いバックアップを整理 |
