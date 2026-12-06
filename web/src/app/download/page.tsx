@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getAppByPackage } from "@/lib/catalog";
 import { env } from "@/lib/env";
-import { formatBytes } from "@/lib/format";
+import { formatAndroidVersion, formatBytes } from "@/lib/format";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export default async function DownloadPage() {
         <div className="mb-8 rounded-lg border border-border bg-surface p-5">
           <p className="mb-3 text-xs text-muted tabular-nums">
             バージョン {latest.versionName}
-            {latest.apkSize != null && ` ・ ${formatBytes(latest.apkSize)}`} ・ Android {latest.minSdk ?? 8} 以上
+            {latest.apkSize != null && ` ・ ${formatBytes(latest.apkSize)}`} ・ Android {formatAndroidVersion(latest.minSdk)} 以上
           </p>
           <a
             href="/download/store"

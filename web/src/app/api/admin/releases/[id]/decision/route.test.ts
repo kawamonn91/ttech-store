@@ -63,8 +63,12 @@ describe("POST /api/admin/releases/:id/decision", () => {
     expect(appUpdate).toHaveBeenCalledWith({ status: "published" });
   });
 
-  it("アプリが既に公開中なら、アプリ側の更新は呼ばない", async () => {
+  it("アプリが既に公開中または停止中なら、アプリ側の更新は呼ばない", async () => {
     release = { id: "rel-1", status: "scanned", app_id: "app-1", apps: { status: "published" } };
+    expect((await call({ action: "publish" })).status).toBe(200);
+    expect(appUpdate).not.toHaveBeenCalled();
+
+    release = { id: "rel-1", status: "scanned", app_id: "app-1", apps: { status: "suspended" } };
     expect((await call({ action: "publish" })).status).toBe(200);
     expect(appUpdate).not.toHaveBeenCalled();
   });

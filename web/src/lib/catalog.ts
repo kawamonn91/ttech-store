@@ -61,7 +61,7 @@ export async function listCategories(): Promise<CategoryDto[]> {
 
 /** 検索語から、LIKE のパターンや区切りとして働く文字を除く */
 export function sanitizeQuery(q: string): string {
-  return q.replace(/[,()%*\\]/g, " ").trim().slice(0, 80);
+  return q.replace(/[,()%*_\\]/g, " ").trim().slice(0, 80);
 }
 
 export interface ListOptions {

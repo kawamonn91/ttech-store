@@ -46,13 +46,20 @@ export async function PUT(request: Request) {
     const parsed = restoreInput(user.id).safeParse(await readJson(request));
     if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? "リクエストが不正です", 400);
     if (parsed.data.length === 0) return jsonOk({});
-    // 他人の投稿と同じ id は上書きしない(RLS の diary_entries_update と同じく、拒否 = 403)
-    const othersRow = await withDb((trx) =>
-      trx.selectFrom("diary_entries").select("id").where("id", "in", parsed.data.map((e) => e.id)).where("user_id", "<>", user.id).limit(1).executeTakeFirst(),
-    );
-    if (othersRow) return jsonError("この操作はできません", 403);
-    await withDb((trx) =>
-      trx
+    const ids = parsed.data.map((e) => e.id);
+    if (new Set(ids).size !== ids.length) return jsonError("同じ ID の投稿が重複しています", 400);
+
+    // 所有者チェックと書き戻しを1つのトランザクションで行い、更新条件にも本人の user_id を強制する
+    const forbidden = await withDb(async (trx) => {
+      const othersRow = await trx
+        .selectFrom("diary_entries")
+        .select("id")
+        .where("id", "in", ids)
+        .where("user_id", "<>", user.id)
+        .limit(1)
+        .executeTakeFirst();
+      if (othersRow) return true;
+      await trx
         .insertInto("diary_entries")
         .values(
           parsed.data.map((e) => ({
@@ -66,16 +73,21 @@ export async function PUT(request: Request) {
           })),
         )
         .onConflict((oc) =>
-          oc.column("id").doUpdateSet({
-            entry_date: sql`excluded.entry_date`,
-            body: sql`excluded.body`,
-            photo_path: sql`excluded.photo_path`,
-            visibility: sql`excluded.visibility`,
-            mentioned_user_ids: sql`excluded.mentioned_user_ids`,
-          }),
+          oc
+            .column("id")
+            .doUpdateSet({
+              entry_date: sql`excluded.entry_date`,
+              body: sql`excluded.body`,
+              photo_path: sql`excluded.photo_path`,
+              visibility: sql`excluded.visibility`,
+              mentioned_user_ids: sql`excluded.mentioned_user_ids`,
+            })
+            .where("diary_entries.user_id", "=", user.id),
         )
-        .execute(),
-    );
+        .execute();
+      return false;
+    });
+    if (forbidden) return jsonError("この操作はできません", 403);
     return jsonOk({});
   });
 }

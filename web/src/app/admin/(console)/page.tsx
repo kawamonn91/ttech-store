@@ -1,9 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getAdminUser } from "@/lib/admin";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
 import { jsonArrayFrom } from "kysely/helpers/postgres";
 import { withDb } from "@/lib/db";
 
 export default async function AdminHome() {
+  if (!(await getAdminUser())) redirect("/admin/login");
   const apps = await withDb((trx) =>
     trx
       .selectFrom("apps")

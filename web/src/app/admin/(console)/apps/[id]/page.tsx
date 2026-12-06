@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getAdminUser } from "@/lib/admin";
 import { withDb, isUuid } from "@/lib/db";
 import { mediaUrl } from "@/lib/dto";
 import { AppForm } from "../../AppForm";
@@ -8,6 +9,7 @@ import { MediaManager } from "./MediaManager";
 import { ReleaseManager, type ReleaseView } from "./ReleaseManager";
 
 export default async function AdminAppPage({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAdminUser())) redirect("/admin/login");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const { app, categories, releases } = await withDb(async (trx) => ({

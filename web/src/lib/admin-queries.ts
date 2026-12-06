@@ -1,7 +1,6 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { sanitizeQuery } from "./catalog";
-import { withDb, clampPage, displayNames, sql, type Db } from "./db";
-import type { DB } from "./db/schema";
+import { withDb, clampPage, displayNames, sql } from "./db";
 import { ModerationError } from "./moderation";
 import type { Finding } from "./policy";
 import { headObject, mediaKey, presignDownload } from "./r2";
@@ -29,30 +28,30 @@ export interface OverviewDto {
 }
 
 export async function getOverview(): Promise<OverviewDto> {
-  const n = (query: (trx: Db) => Promise<{ count: number | string } | undefined>) => withDb(async (trx) => Number((await query(trx))?.count ?? 0));
-  const all = sql<number>`count(*)`.as("count");
-  const [total, new7d, banned, entries, diaryOpen, reviewOpen, devPending, relPending, published, dlTotal, dl7d] = await Promise.all([
-    n((trx) => trx.selectFrom("profiles").select(all).executeTakeFirst()),
-    n((trx) => trx.selectFrom("profiles").select(all).where("created_at", ">=", iso(7)).executeTakeFirst()),
-    n((trx) => trx.selectFrom("profiles").select(all).where("banned_at", "is not", null).executeTakeFirst()),
-    n((trx) => trx.selectFrom("diary_entries").select(all).executeTakeFirst()),
-    n((trx) => trx.selectFrom("diary_reports").select(all).where("status", "=", "open").executeTakeFirst()),
-    n((trx) => trx.selectFrom("review_reports").select(all).where("resolved", "=", false).executeTakeFirst()),
-    n((trx) => trx.selectFrom("developers").select(all).where("status", "=", "pending").executeTakeFirst()),
-    n((trx) => trx.selectFrom("app_releases").select(all).where("status", "in", ["scanned", "approved"]).executeTakeFirst()),
-    n((trx) => trx.selectFrom("apps").select(all).where("status", "=", "published").where("admin_only", "=", false).executeTakeFirst()),
-    n((trx) => trx.selectFrom("downloads").select(all).executeTakeFirst()),
-    n((trx) => trx.selectFrom("downloads").select(all).where("created_at", ">=", iso(7)).executeTakeFirst()),
-  ]);
-  return {
-    users: { total, new7d, banned },
-    diary: { entries, openReports: diaryOpen },
-    reviews: { openReports: reviewOpen },
-    developers: { pending: devPending },
-    releases: { pendingApproval: relPending },
-    apps: { published },
-    downloads: { total: dlTotal, last7d: dl7d },
-  };
+  return withDb(async (trx) => {
+    const all = sql<number>`count(*)`.as("count");
+    const n = async (query: Promise<{ count: number | string } | undefined>) => Number((await query)?.count ?? 0);
+    const total = await n(trx.selectFrom("profiles").select(all).executeTakeFirst());
+    const new7d = await n(trx.selectFrom("profiles").select(all).where("created_at", ">=", iso(7)).executeTakeFirst());
+    const banned = await n(trx.selectFrom("profiles").select(all).where("banned_at", "is not", null).executeTakeFirst());
+    const entries = await n(trx.selectFrom("diary_entries").select(all).executeTakeFirst());
+    const diaryOpen = await n(trx.selectFrom("diary_reports").select(all).where("status", "=", "open").executeTakeFirst());
+    const reviewOpen = await n(trx.selectFrom("review_reports").select(all).where("resolved", "=", false).executeTakeFirst());
+    const devPending = await n(trx.selectFrom("developers").select(all).where("status", "=", "pending").executeTakeFirst());
+    const relPending = await n(trx.selectFrom("app_releases").select(all).where("status", "in", ["scanned", "approved"]).executeTakeFirst());
+    const published = await n(trx.selectFrom("apps").select(all).where("status", "=", "published").where("admin_only", "=", false).executeTakeFirst());
+    const dlTotal = await n(trx.selectFrom("downloads").select(all).executeTakeFirst());
+    const dl7d = await n(trx.selectFrom("downloads").select(all).where("created_at", ">=", iso(7)).executeTakeFirst());
+    return {
+      users: { total, new7d, banned },
+      diary: { entries, openReports: diaryOpen },
+      reviews: { openReports: reviewOpen },
+      developers: { pending: devPending },
+      releases: { pendingApproval: relPending },
+      apps: { published },
+      downloads: { total: dlTotal, last7d: dl7d },
+    };
+  });
 }
 
 // ---------------------------------------------------------------- ユーザー
@@ -102,26 +101,31 @@ export async function listUsers(opts: { q?: string; bannedOnly?: boolean; limit?
 }
 
 export async function getUserDetail(id: string) {
-  const [profile, authData] = await Promise.all([
-    withDb((trx) => trx.selectFrom("profiles").select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"]).where("id", "=", id).executeTakeFirst()),
-    authUserInfo(id),
-  ]);
-  if (!profile) throw new ModerationError("ユーザーが見つかりません", 404);
+  const [detail, authData] = await Promise.all([
+    withDb(async (trx) => {
+      const profile = await trx
+        .selectFrom("profiles")
+        .select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+      if (!profile) return null;
 
-  const count = (query: (trx: Db) => Promise<{ count: number | string }>) => withDb(async (trx) => Number((await query(trx)).count));
-  const countAll = { count: sql<number>`count(*)` };
-  const [developer, diaryCount, reviewCount, reportsAgainstCount, reportsFiledCount, downloadCount, entries, reviews, reports] = await Promise.all([
-    withDb((trx) => trx.selectFrom("developers").select(["status", "name", "contact_email", "website", "created_at"]).where("user_id", "=", id).executeTakeFirst()),
-    count((trx) => trx.selectFrom("diary_entries").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
-    count((trx) => trx.selectFrom("reviews").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
-    count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reported_user_id", "=", id).executeTakeFirstOrThrow()),
-    count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reporter_id", "=", id).executeTakeFirstOrThrow()),
-    count((trx) => trx.selectFrom("downloads").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
-    withDb((trx) =>
-      trx.selectFrom("diary_entries").select(["id", "body", "visibility", "photo_path", "created_at"]).where("user_id", "=", id).orderBy("created_at", "desc").limit(10).execute(),
-    ),
-    withDb((trx) =>
-      trx
+      const countAll = sql<number>`count(*)`.as("count");
+      const n = async (query: Promise<{ count: number | string }>) => Number((await query).count);
+      const developer = await trx.selectFrom("developers").select(["status", "name", "contact_email", "website", "created_at"]).where("user_id", "=", id).executeTakeFirst();
+      const diaryCount = await n(trx.selectFrom("diary_entries").select(countAll).where("user_id", "=", id).executeTakeFirstOrThrow());
+      const reviewCount = await n(trx.selectFrom("reviews").select(countAll).where("user_id", "=", id).executeTakeFirstOrThrow());
+      const reportsAgainstCount = await n(trx.selectFrom("diary_reports").select(countAll).where("reported_user_id", "=", id).executeTakeFirstOrThrow());
+      const reportsFiledCount = await n(trx.selectFrom("diary_reports").select(countAll).where("reporter_id", "=", id).executeTakeFirstOrThrow());
+      const downloadCount = await n(trx.selectFrom("downloads").select(countAll).where("user_id", "=", id).executeTakeFirstOrThrow());
+      const entries = await trx
+        .selectFrom("diary_entries")
+        .select(["id", "body", "visibility", "photo_path", "created_at"])
+        .where("user_id", "=", id)
+        .orderBy("created_at", "desc")
+        .limit(10)
+        .execute();
+      const reviews = await trx
         .selectFrom("reviews")
         .select((eb) => [
           "reviews.id",
@@ -134,18 +138,21 @@ export async function getUserDetail(id: string) {
         .where("reviews.user_id", "=", id)
         .orderBy("reviews.created_at", "desc")
         .limit(10)
-        .execute(),
-    ),
-    withDb((trx) =>
-      trx
+        .execute();
+      const reports = await trx
         .selectFrom("diary_reports")
         .select(["id", "reason", "detail", "status", "entry_body", "created_at"])
         .where("reported_user_id", "=", id)
         .orderBy("created_at", "desc")
         .limit(10)
-        .execute(),
-    ),
+        .execute();
+
+      return { profile, developer, diaryCount, reviewCount, reportsAgainstCount, reportsFiledCount, downloadCount, entries, reviews, reports };
+    }),
+    authUserInfo(id),
   ]);
+  if (!detail) throw new ModerationError("ユーザーが見つかりません", 404);
+  const { profile, developer, diaryCount, reviewCount, reportsAgainstCount, reportsFiledCount, downloadCount, entries, reviews, reports } = detail;
 
   return {
     id: profile.id as string,

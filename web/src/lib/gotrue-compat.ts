@@ -13,7 +13,10 @@ import { env } from "./env";
 /** GoTrue と同じ形のエラー。アプリは error_code・msg・error_description・error を読む */
 export function gotrueError(status: number, errorCode: string, message: string): NextResponse {
   const error = status === 400 && /credentials|grant|refresh/.test(errorCode) ? "invalid_grant" : errorCode;
-  return NextResponse.json({ error, error_description: message, msg: message, error_code: errorCode, code: status }, { status });
+  return NextResponse.json(
+    { error, error_description: message, msg: message, error_code: errorCode, code: status },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export const ERR = {
@@ -142,7 +145,7 @@ export async function sessionJson(s: CompatSession) {
 export async function sessionResponseForToken(token: string, status = 200): Promise<NextResponse | null> {
   const s = await sessionFromToken(token);
   if (!s) return null;
-  return NextResponse.json(await sessionJson(s), { status });
+  return NextResponse.json(await sessionJson(s), { status, headers: { "Cache-Control": "no-store" } });
 }
 
 /** Google の IDトークンの nonce。アプリは元の値を送ってくるが、トークンに入っているのは SHA-256(16進) */

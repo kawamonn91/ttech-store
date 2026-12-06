@@ -1,8 +1,11 @@
+import { redirect } from "next/navigation";
+import { getAdminUser } from "@/lib/admin";
 import { withDb } from "@/lib/db";
 import { AppForm } from "../../AppForm";
 import { createApp } from "../../actions";
 
 export default async function NewAppPage() {
+  if (!(await getAdminUser())) redirect("/admin/login");
   const categories = await withDb((trx) => trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute());
   return (
     <>
