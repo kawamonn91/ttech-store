@@ -4,7 +4,7 @@
 // 本番に対して使うときは、先に DB へのトンネルを開く(Start-DbTunnel)。DATABASE_URL はトンネルの先を向く。
 
 import pg from "pg";
-import { LEGACY_SUPABASE_HOST, need } from "./cli-env.mjs";
+import { need } from "./cli-env.mjs";
 
 pg.types.setTypeParser(pg.types.builtins.TIMESTAMPTZ, (v) => v.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00"));
 pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (v) => v.replace(" ", "T"));
@@ -14,14 +14,9 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, (v) => Number(v));
 
 let pool = null;
 
-/** DATABASE_URL を返す。旧クラウド Supabase を指していたら止める(本番へ勝手に切り替えない) */
+/** DATABASE_URL を返す */
 export function databaseUrl(env = process.env) {
-  const url = need(env, "DATABASE_URL");
-  const parsed = new URL(url);
-  if (parsed.hostname.includes(LEGACY_SUPABASE_HOST.split(".")[0]) && !env.ALLOW_LEGACY_SUPABASE) {
-    throw new Error("[誤登録防止ガード] 旧クラウド Supabase の DB に接続しようとしています。TTECH_ENV_FILE を確認してください。");
-  }
-  return url;
+  return need(env, "DATABASE_URL");
 }
 
 function getPool(env = process.env) {

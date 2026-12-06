@@ -90,19 +90,26 @@ function Invoke-WebDeploy {
   & (Join-Path $script:WebRoot "scripts\deploy-web.ps1")
 }
 
+# 本番の DB のポート(サーバーの 127.0.0.1 で待っているもの)。手元のトンネルも同じ番号で開く
+function Get-ProdDbPort {
+  $port = Get-OpsSetting "PROD_DB_PORT" -Optional
+  if ($port) { return [int]$port } else { return 54329 }
+}
+
 function Test-TunnelPort {
   $client = New-Object Net.Sockets.TcpClient
-  try { $client.Connect("127.0.0.1", 54329); return $true } catch { return $false } finally { $client.Dispose() }
+  try { $client.Connect("127.0.0.1", (Get-ProdDbPort)); return $true } catch { return $false } finally { $client.Dispose() }
 }
 
 function Start-DbTunnel {
   if (Test-TunnelPort) { Write-Host "トンネルは起動済みです"; return }
   $ssh = Get-OpsSetting "DEPLOY_SSH"
-  $p = Start-Process ssh -ArgumentList @("-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-L", "54329:127.0.0.1:54329", $ssh) -WindowStyle Hidden -PassThru
+  $port = Get-ProdDbPort
+  $p = Start-Process ssh -ArgumentList @("-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-L", "$($port):127.0.0.1:$($port)", $ssh) -WindowStyle Hidden -PassThru
   Set-Content $script:TunnelPidFile $p.Id
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Milliseconds 500
-    if (Test-TunnelPort) { Write-Host "トンネルを開きました(127.0.0.1:54329)"; return }
+    if (Test-TunnelPort) { Write-Host "トンネルを開きました(127.0.0.1:$port)"; return }
   }
   throw "トンネルを開けませんでした"
 }

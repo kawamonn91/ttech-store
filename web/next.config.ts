@@ -1,20 +1,10 @@
 import type { NextConfig } from "next";
 
-/**
- * Supabase を Web と同じオリジンで公開する構成(サーバーの中で Supabase を動かす)のときだけ、
- * /auth/v1・/rest/v1・/storage/v1 をその Supabase へ転送する。転送先は INTERNAL_SUPABASE_URL。
- * 未設定(クラウドの Supabase を直接使う構成)なら転送しない。転送先はビルド時に決まる。
- */
-const supabaseProxyTarget = process.env.INTERNAL_SUPABASE_URL?.replace(/\/+$/, "");
-
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  async rewrites() {
-    if (!supabaseProxyTarget) return [];
-    return ["auth", "rest", "storage"].map((service) => ({
-      source: `/${service}/v1/:path*`,
-      destination: `${supabaseProxyTarget}/${service}/v1/:path*`,
-    }));
+  // 古い画像の URL(Supabase Storage の頃のもの)を、今の画像の配信(R2)へ転送する
+  async redirects() {
+    return [{ source: "/storage/v1/object/public/app-media/:path*", destination: "/media/app/:path*", permanent: true }];
   },
   async headers() {
     return [

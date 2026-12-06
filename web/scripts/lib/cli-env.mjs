@@ -7,12 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const webRoot = path.resolve(here, "../..");
-export const LEGACY_SUPABASE_HOST = "bniehgjuylkgxbstmjdh.supabase.co";
 
 /**
  * 設定ファイルを読み込み、未設定の環境変数にだけ反映する。
  * 既定は web/.env.local。環境変数 TTECH_ENV_FILE で別のファイルを選べる
- * (本番の設定を勝手に読むことはしない。接続先の確かめは SupabaseAdmin.fromEnv が行う)。
+ * (本番の設定を勝手に読むことはしない。本番には TTECH_ENV_FILE=.env.prod.local を明示する)。
  * 相対パスは web/ から、絶対パスはそのまま解釈する。読んだファイルのパスを返す(無ければ null)。
  */
 export function loadEnvLocal(fileName = process.env.TTECH_ENV_FILE || ".env.local") {
