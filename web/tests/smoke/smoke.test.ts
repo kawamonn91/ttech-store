@@ -25,6 +25,7 @@ if (diaryDriverName) process.env.DIARY_DRIVER = diaryDriverName;
 
 const SITE = "https://store.kawamonn.com";
 const supa = env.NEXT_PUBLIC_SUPABASE_URL;
+const betterAuth = process.env.AUTH_DRIVER === "better-auth";
 const driver = authDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, siteUrl: SITE });
 const user = { email: env.SMOKE_USER_EMAIL, password: env.SMOKE_USER_PASSWORD };
 const admin = { email: env.SMOKE_ADMIN_EMAIL, password: env.SMOKE_ADMIN_PASSWORD, totpSecret: env.SMOKE_ADMIN_TOTP_SECRET };
@@ -90,7 +91,10 @@ describe("スモーク用の一般ユーザー", () => {
   const created: string[] = [];
   beforeAll(async () => {
     token = await driver.bearer(user);
-    me = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub;
+    // Supabase のトークンは JWT(中の sub が ID)。Better Auth のトークンは JWT ではないので、ユーザー情報の API から読む
+    me = betterAuth
+      ? (await get("/api/v1/auth/user", { Authorization: `Bearer ${token}` })).json.id
+      : JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub;
   });
   afterAll(async () => {
     const d = diaryDriver({ url: supa, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, token: async () => token, userId: () => me, apiBase: SITE });
@@ -98,6 +102,13 @@ describe("スモーク用の一般ユーザー", () => {
   });
 
   it("アカウントの情報(自分のプロフィール)が読める", async () => {
+    if (betterAuth) {
+      // Better Auth のトークンは PostgREST では使えないので、アプリが使うユーザー情報の API で確かめる
+      const r = await get("/api/v1/auth/user", { Authorization: `Bearer ${token}` });
+      expect(r.status).toBe(200);
+      expect(r.json).toMatchObject({ id: me, email: user.email });
+      return;
+    }
     const r = await get(`${supa}/rest/v1/profiles?id=eq.${me}&select=id,role`, { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` });
     expect(r.status).toBe(200);
     expect(r.json[0]).toMatchObject({ id: me, role: "user" });
