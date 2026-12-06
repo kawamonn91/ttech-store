@@ -1,4 +1,5 @@
 # 手元と CI の検証用の DB。データは残さない(テストのたびに web/scripts/db-reset.mjs で作り直す)
+name: ttech-store-db
 services:
   db:
     build: .

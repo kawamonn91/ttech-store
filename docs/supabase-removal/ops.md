@@ -257,16 +257,16 @@ $backup = Backup-ProdDb "phase1-step8"
 
 ## 4. マイグレーション
 
-- 新しいマイグレーションは、フェーズ5までは `supabase/migrations/<YYYYMMDDHHMMSS>_<内容>.sql` に置く(フェーズ6で `db/migrations/` に移す)。**適用済みのファイルは書き換えない。**
-- 各マイグレーションには、元に戻す SQL を `supabase/rollback/<同じ名前>.down.sql` に必ず一緒に作る。最後の行は次にする:
+- 新しいマイグレーションは `db/migrations/<YYYYMMDDHHMMSS>_<内容>.sql` に置く(フェーズ5までの `supabase/migrations/` は、フェーズ6で `db/archive/supabase-migrations/` に移し、`db/migrations/` の baseline にまとめた)。**適用済みのファイルは書き換えない。** 新しい表の権限(`grant`)は、マイグレーションの中で明示する(Supabase の既定の権限は引き継いでいない)。
+- 各マイグレーションには、元に戻す SQL を `db/rollback/<同じ名前>.down.sql` に必ず一緒に作る。最後の行は次にする:
   ```sql
   delete from ops.applied_migrations where name = '<同じ名前(拡張子なし)>';
   ```
 - 本番への適用:
   ```powershell
-  Invoke-ProdMigration C:\dev\appstore\supabase\migrations\<名前>.sql
+  Invoke-ProdMigration C:\dev\appstore\db\migrations\<名前>.sql
   ```
-- ローカルでは `npm run test:db`(フェーズTで作る)が、全マイグレーションを空の DB に適用し直してから pgTAP を実行する。**ローカルで `down.sql` → もう一度 `up` が通ることも確かめる**(各フェーズの手順に書いてある)。
+- ローカルでは `npm run test:db` が、DB を作り直して(`db/bootstrap.sql` → 全マイグレーション → `db/seed.sql`)から pgTAP を実行する。**ローカルで `down.sql` → もう一度 `up` が通ることも確かめる**(各フェーズの手順に書いてある)。
 
 ## 5. デプロイ
 

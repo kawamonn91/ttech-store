@@ -27,6 +27,8 @@ for (const line of dump.split(/\r?\n/)) {
   if (/^SET transaction_timeout\b/.test(line)) continue; // PostgreSQL 17 から。15 には無い
   if (/^CREATE SCHEMA public;$/.test(line) || /^COMMENT ON SCHEMA public /.test(line)) continue;
   if (/^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) /.test(line) && SUPABASE_ROLES.test(line)) continue;
+  // MAINTAIN の権限は PostgreSQL 17 から。15 には無いので外す(手元の Supabase は 17、本番は 15)
+  if (/^(GRANT|REVOKE) .*\bMAINTAIN\b/.test(line)) { out.push(line.replace(/,MAINTAIN\b|\bMAINTAIN,/, "")); continue; }
   // 設定はこのトランザクションの中だけにする(同じ接続で続けて流す次のマイグレーションに残さない)
   if (/^SET /.test(line)) { out.push(line.replace(/^SET /, "SET LOCAL ")); continue; }
   if (line === "SELECT pg_catalog.set_config('search_path', '', false);") { out.push("SELECT pg_catalog.set_config('search_path', '', true);"); continue; }

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -39,14 +38,15 @@ const PERSONAS: { key: PersonaKey; name: string }[] = [
   { key: "banned", name: "BAN済み" }, { key: "deletable", name: "削除用" },
 ];
 
-/** DB をまっさらにする(全マイグレーションと seed.sql を入れ直す。DB のコンテナを作り直すので1分ほどかかる) */
-export function resetDatabase(): void {
-  execFileSync("npx", ["supabase", "db", "reset", "--workdir", ".."], { cwd: webRoot, stdio: "pipe", shell: true });
+/** DB をまっさらにする(スキーマを消して、全マイグレーションと seed.sql を入れ直す。scripts/db-reset.mjs) */
+export async function resetDatabase(adminUrl: string): Promise<void> {
+  const { resetDb } = await import("../../scripts/db-reset.mjs");
+  await resetDb(adminUrl, { log: () => {} });
 }
 
 /**
  * テストの途中でデータだけを空に戻す(数秒)。スキーマとカテゴリ(seed.sql)はそのまま残し、
- * 利用者(ba_user と、移行前の auth.users。profiles などは外部キーで一緒に消える)とアプリ・日記などの行を消す。
+ * 利用者(ba_user。profiles などは外部キーで一緒に消える)とアプリ・日記などの行を消す。
  * keepUserIds の利用者は残す(TOTP つきの管理者。作り直すたびに TOTP を登録すると、コードの時間枠の待ちで遅くなるため)。
  * スキーマの変更は扱わないので、テストの最初の1回は resetDatabase() を使う。
  */
@@ -60,7 +60,6 @@ export async function clearData(databaseUrl: string, keepUserIds: string[] = [])
                public.app_releases, public.apps, public.developers restart identity cascade;
     `);
     await db.query(`delete from public.ba_user where not (id = any($1::uuid[]))`, [keepUserIds]);
-    await db.query(`delete from auth.users where not (id = any($1::uuid[]))`, [keepUserIds]);
     await db.query(`delete from public.ba_session where not ("userId" = any($1::uuid[]))`, [keepUserIds]);
   } finally {
     await db.end();
@@ -75,17 +74,6 @@ async function putFakeApk(bucket: string, key: string): Promise<number> {
   const res = await fetch(`${FAKE_R2}/${bucket}/${key}`, { method: "PUT", body });
   if (!res.ok) throw new Error(`偽の R2 に置けません: ${res.status}`);
   return body.length;
-}
-
-/** Web が使うロール ttech_web を作る(DB を作り直した直後に。何度実行してもよい) */
-async function createWebRole(databaseUrl: string): Promise<void> {
-  const db = new pg.Client({ connectionString: databaseUrl });
-  await db.connect();
-  try {
-    await db.query(readFileSync(path.join(webRoot, "tests/support/db-roles.sql"), "utf8"));
-  } finally {
-    await db.end();
-  }
 }
 
 async function userExists(databaseUrl: string, id: string): Promise<boolean> {
@@ -105,8 +93,7 @@ async function userExists(databaseUrl: string, id: string): Promise<boolean> {
 export async function prepareDatabase(): Promise<void> {
   const env = readLocalEnv();
   assertLocal(env);
-  resetDatabase();
-  await createWebRole(env.DATABASE_ADMIN_URL);
+  await resetDatabase(env.DATABASE_ADMIN_URL);
 }
 
 /**

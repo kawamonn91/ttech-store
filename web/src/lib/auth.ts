@@ -10,7 +10,7 @@ import { sendVerificationMail } from "./mail";
 /**
  * ログイン(Better Auth)。ユーザー・パスワード・Google・セッション(Web は Cookie、アプリは Bearer)を任せる。
  * 2段階認証(TOTP)は自前(src/lib/mfa.ts)で、セッションの aal を上げる。
- * 表は ba_user・ba_session・ba_account・ba_verification(supabase/migrations/20261206000000_better_auth_tables.sql)。
+ * 表は ba_user・ba_session・ba_account・ba_verification(db/archive/supabase-migrations/20261206000000_better_auth_tables.sql)。
  * 名前はこの版(docs/supabase-removal/better-auth-notes.md)で確かめたもの。
  */
 const globalForAuth = globalThis as unknown as { ttechAuthPool?: pg.Pool };

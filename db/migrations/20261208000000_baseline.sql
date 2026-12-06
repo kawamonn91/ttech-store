@@ -1954,7 +1954,7 @@ GRANT ALL ON TABLE public.app_releases TO service_role;
 --
 
 GRANT ALL ON TABLE public.apps TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.apps TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE ON TABLE public.apps TO authenticated;
 GRANT ALL ON TABLE public.apps TO service_role;
 
 --
@@ -2005,8 +2005,8 @@ GRANT ALL ON SEQUENCE public.categories_id_seq TO service_role;
 -- Name: TABLE developers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.developers TO anon;
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.developers TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE public.developers TO anon;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE public.developers TO authenticated;
 GRANT ALL ON TABLE public.developers TO service_role;
 
 --
@@ -2072,7 +2072,7 @@ GRANT ALL ON TABLE public.diary_entries TO service_role;
 --
 
 GRANT ALL ON TABLE public.diary_friendships TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.diary_friendships TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE ON TABLE public.diary_friendships TO authenticated;
 GRANT ALL ON TABLE public.diary_friendships TO service_role;
 
 --
@@ -2092,7 +2092,7 @@ GRANT UPDATE(responded_at) ON TABLE public.diary_friendships TO authenticated;
 --
 
 GRANT ALL ON TABLE public.profiles TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE ON TABLE public.profiles TO authenticated;
 GRANT ALL ON TABLE public.profiles TO service_role;
 
 --
@@ -2132,7 +2132,7 @@ GRANT ALL ON TABLE public.diary_public_profiles TO service_role;
 --
 
 GRANT ALL ON TABLE public.diary_reports TO anon;
-GRANT SELECT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.diary_reports TO authenticated;
+GRANT SELECT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE public.diary_reports TO authenticated;
 GRANT ALL ON TABLE public.diary_reports TO service_role;
 
 --
@@ -2187,7 +2187,7 @@ GRANT ALL ON SEQUENCE public.review_reports_id_seq TO service_role;
 --
 
 GRANT ALL ON TABLE public.reviews TO anon;
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.reviews TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE ON TABLE public.reviews TO authenticated;
 GRANT ALL ON TABLE public.reviews TO service_role;
 
 --
