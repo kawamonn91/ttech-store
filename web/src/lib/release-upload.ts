@@ -1,5 +1,5 @@
 import { DEVELOPER_LIMITS } from "./app-rules";
-import { asService, withJsonb } from "./db";
+import { withDb, withJsonb } from "./db";
 import { jsonError, jsonOk } from "./http";
 import { apkKey, copyObject, deleteObject, headObject, uploadKey } from "./r2";
 import { dispatchScan } from "./scan-dispatch";
@@ -67,7 +67,7 @@ export async function finalizeUploadedRelease(
   }
 
   // 並行二重 POST の競合を防ぐため、apk_key がまだ fromKey の行だけ原子的に確定させる
-  const claimed = await asService((trx) =>
+  const claimed = await withDb((trx) =>
     trx
       .updateTable("app_releases")
       .set({ apk_key: toKey, apk_size: finalHead.size })
@@ -91,7 +91,7 @@ export async function finalizeUploadedRelease(
 
 /** 大きすぎる APK のリリースを却下する(まだ確定していない行だけ) */
 async function rejectUpload(releaseId: string, fromKey: string, reason: string): Promise<void> {
-  await asService((trx) =>
+  await withDb((trx) =>
     trx
       .updateTable("app_releases")
       .set(withJsonb({ status: "rejected" as const, scan_result: { error: reason } }))

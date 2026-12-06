@@ -3,7 +3,7 @@
 ## 全体像
 
 ```
-管理アプリ「T-tech 管理」(Android) ── Bearer ──▶ Web の /api/admin/*  ──(service_role)──▶ PostgreSQL
+管理アプリ「T-tech 管理」(Android) ── Bearer ──▶ Web の /api/admin/*  ──(管理者の確認のあと withDb)──▶ PostgreSQL
                                        ログインは Web の Better Auth(メール+パスワード、2段階認証があればTOTP)
 
 利用者が報告 ─▶ Web の API ─▶ Resend ─▶ 運営のメール
@@ -29,8 +29,8 @@
 
 ### BANの仕組み
 
-1. `profiles.banned_at` を立てる → **restrictive RLSポリシー**で、今持っているトークンでも読み書きが即座に止まる
-   (ひとこと日記・友達・ブロック・報告・レビュー・日記の写真)。BANされた人の投稿は、他の人からも見えなくなる。
+1. `profiles.banned_at` を立てる → Web がリクエストごとにログインの判定で BAN を確かめるので、今持っているトークンでも読み書きが即座に止まる(401)。
+   BANされた人の投稿は、他の人からも見えなくなる(`web/src/lib/authz.ts` の `diaryEntryVisibleTo`)。
 2. その人のログインのセッションを全部消す → 新しいログインもできなくなる(ログインのときに BAN を確かめて断る)。
 
 自分自身と、ほかの管理者はBANできない。アカウントの削除(利用者自身によるもの)は、BAN中でもできる。

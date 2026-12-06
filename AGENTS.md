@@ -30,6 +30,7 @@
 ## DB の変更
 
 - マイグレーションは `db/migrations/<YYYYMMDDHHMMSS>_<内容>.sql`、戻しは `db/rollback/<同じ名前>.down.sql`。適用済みのファイルは書き換えない
+- **DB に RLS は無い**(2026-12-06 にやめた)。Web は `withDb` で直接読み書きするので、新しい API では必ず先にログイン・管理者(`getAdminUser`)・開発者の確認をし、利用者ごとの絞り込みは `web/src/lib/authz.ts` と `where` で書く。API の試験(`tests/api/authz-expected.ts` の権限の表)に行を足す
 - 手元では `cd web && npm run stack:start` → `npm run test:db`・`npm run test:api`。本番の適用は `Invoke-ProdMigration`(手順は [docs/db-migration.md](docs/db-migration.md))
 
 ## ブランチ・PR・自動マージ・Jira（`KC`）連携

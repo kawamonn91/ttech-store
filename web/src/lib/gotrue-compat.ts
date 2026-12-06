@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { auth } from "./auth";
-import { asService } from "./db";
+import { withDb } from "./db";
 import { env } from "./env";
 
 /**
@@ -45,7 +45,7 @@ export async function sessionFromHeaders(h: Headers): Promise<CompatSession | nu
     .api.getSession({ headers: h })
     .catch(() => null);
   if (!found) return null;
-  const profile = await asService((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", found.user.id).executeTakeFirst());
+  const profile = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", found.user.id).executeTakeFirst());
   if (profile?.banned_at) return null;
   const token = bearerToken(h) ?? cookieToken(h) ?? "";
   return {
@@ -96,7 +96,7 @@ export interface FactorJson {
 
 /** 2段階認証の登録(1人1つ。ID はユーザーの ID) */
 export async function factorsOf(userId: string): Promise<FactorJson[]> {
-  const row = await asService((trx) => trx.selectFrom("mfa_totp").select(["verified_at", "created_at"]).where("user_id", "=", userId).executeTakeFirst());
+  const row = await withDb((trx) => trx.selectFrom("mfa_totp").select(["verified_at", "created_at"]).where("user_id", "=", userId).executeTakeFirst());
   if (!row) return [];
   const created = new Date(row.created_at).toISOString();
   return [
@@ -112,7 +112,7 @@ export async function factorsOf(userId: string): Promise<FactorJson[]> {
 }
 
 export async function userJson(userId: string, email: string) {
-  const u = await asService((trx) => trx.selectFrom("ba_user").select(["emailVerified", "createdAt", "updatedAt"]).where("id", "=", userId).executeTakeFirst());
+  const u = await withDb((trx) => trx.selectFrom("ba_user").select(["emailVerified", "createdAt", "updatedAt"]).where("id", "=", userId).executeTakeFirst());
   return {
     id: userId,
     aud: "authenticated",

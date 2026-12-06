@@ -9,7 +9,7 @@ vi.mock("./auth", () => ({ auth: () => ({ api: { getSession } }) }));
 vi.mock("./mfa", () => ({ hasVerifiedTotp: async (id: string) => verifiedTotp.has(id) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("./db", () => ({
-  asService: async (fn: (trx: unknown) => unknown) => {
+  withDb: async (fn: (trx: unknown) => unknown) => {
     let id = "";
     const q = {
       selectFrom: () => q,

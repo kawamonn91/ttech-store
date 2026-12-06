@@ -4,7 +4,7 @@ import { listPendingReleases, listPrivateApps } from "@/lib/admin-queries";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { authUserInfo } from "@/lib/auth-users";
 import { adminStatus, currentUserFromCookies } from "@/lib/current-user";
-import { asService, asUser } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 import { PendingReleases } from "./PendingReleases";
@@ -28,8 +28,7 @@ export default async function AccountPage() {
   if (!user) redirect("/login?next=/account");
   const info = await authUserInfo(user.id);
 
-  const me = { id: user.id, aal: user.aal };
-  const { profile, developer } = await asUser(me, async (trx) => ({
+  const { profile, developer } = await withDb(async (trx) => ({
     profile: await trx.selectFrom("profiles").select(["display_name", "role", "created_at"]).where("id", "=", user.id).executeTakeFirst(),
     developer: await trx.selectFrom("developers").select(["status", "name", "created_at"]).where("user_id", "=", user.id).executeTakeFirst(),
   }));
@@ -43,11 +42,11 @@ export default async function AccountPage() {
   const totpFactor = isAdminRole && info?.totpVerified ? { id: user.id, status: "verified" } : null;
   const [myApps, downloads, pendingReleases, privateApps] = await Promise.all([
     developer
-      ? asService((trx) =>
+      ? withDb((trx) =>
           trx.selectFrom("apps").select(["id", "slug", "name", "status", "download_count"]).where("developer_id", "=", user.id).orderBy("created_at", "desc").execute(),
         )
       : Promise.resolve(null),
-    asService((trx) =>
+    withDb((trx) =>
       trx
         .selectFrom("downloads")
         .select((eb) => [

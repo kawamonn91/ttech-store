@@ -1,4 +1,5 @@
-import { asDiaryUser, withDiaryUser } from "@/lib/diary-api";
+import { withDb } from "@/lib/db";
+import { withDiaryUser } from "@/lib/diary-api";
 import { jsonError } from "@/lib/http";
 import { getObject, mediaKey } from "@/lib/r2";
 import { diaryEntryVisibleTo } from "@/lib/authz";
@@ -21,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
 
     const mine = joined.startsWith(`diary/${user.id}/`);
     if (!mine) {
-      const visible = await asDiaryUser(user, (trx) => trx.selectFrom("diary_entries").select("id").where("photo_path", "=", joined).where(diaryEntryVisibleTo(user.id)).limit(1).executeTakeFirst());
+      const visible = await withDb((trx) => trx.selectFrom("diary_entries").select("id").where("photo_path", "=", joined).where(diaryEntryVisibleTo(user.id)).limit(1).executeTakeFirst());
       if (!visible) return notFound();
     }
 

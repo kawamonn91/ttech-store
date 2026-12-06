@@ -1,5 +1,5 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asAnon, clampPage, type Db } from "./db";
+import { withDb, clampPage, type Db } from "./db";
 import {
   mediaUrl,
   toDetail,
@@ -56,7 +56,7 @@ async function summaries(trx: Db, rows: AppRow[]): Promise<AppSummaryDto[]> {
 }
 
 export async function listCategories(): Promise<CategoryDto[]> {
-  return asAnon((trx) => trx.selectFrom("categories").select(["slug", "name"]).orderBy("sort_order").execute());
+  return withDb((trx) => trx.selectFrom("categories").select(["slug", "name"]).orderBy("sort_order").execute());
 }
 
 /** 検索語から、LIKE のパターンや区切りとして働く文字を除く */
@@ -75,7 +75,7 @@ export interface ListOptions {
 
 export async function listApps(opts: ListOptions = {}): Promise<{ items: AppSummaryDto[]; total: number }> {
   const { limit, offset } = clampPage(opts);
-  return asAnon(async (trx) => {
+  return withDb(async (trx) => {
     let categoryId: number | undefined;
     if (opts.category) {
       const category = await trx.selectFrom("categories").select("id").where("slug", "=", opts.category).executeTakeFirst();
@@ -128,7 +128,7 @@ export async function getHome() {
 
 /** 公開中のアプリ1件を、URL用の名前(slug)かパッケージ名で引く */
 async function getPublishedApp(column: "slug" | "package_name", value: string): Promise<AppDetailDto | null> {
-  return asAnon(async (trx) => {
+  return withDb(async (trx) => {
     const row = (await appQuery(trx).where("apps.status", "=", "published").where("apps.admin_only", "=", false).where(`apps.${column}`, "=", value).executeTakeFirst()) as unknown as AppRow | undefined;
     if (!row) return null;
     const latest = await latestByApp(trx, [row.id]);
@@ -146,7 +146,7 @@ export function getAppByPackage(packageName: string): Promise<AppDetailDto | nul
 
 /** 更新チェック用: 公開中で最新リリースを持つ全アプリの軽量一覧 */
 export async function getIndex(): Promise<IndexEntryDto[]> {
-  return asAnon(async (trx) => {
+  return withDb(async (trx) => {
     const rows = await trx.selectFrom("apps").select(["id", "slug", "package_name", "name", "icon_path"]).where("status", "=", "published").where("admin_only", "=", false).execute();
     const latest = await latestByApp(trx, rows.map((r) => r.id));
 

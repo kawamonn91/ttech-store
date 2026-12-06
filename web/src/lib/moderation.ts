@@ -1,8 +1,8 @@
-import { asService, type Db } from "./db";
+import { withDb, type Db } from "./db";
 import { deleteObject, mediaKey } from "./r2";
 import type { AdminUser } from "./admin";
 
-// 管理者の操作(BAN・投稿の削除・通報の処理・状態の変更)。DB は asService、
+// 管理者の操作(BAN・投稿の削除・通報の処理・状態の変更)。DB は withDb、
 // ログインの停止は Better Auth の表(セッションを消す。ログインはセッションを作るときのフックで断る)。
 // 写真の削除は R2。
 
@@ -35,7 +35,7 @@ export async function audit(
   detail: Record<string, unknown> = {},
 ): Promise<void> {
   try {
-    await asService((trx) =>
+    await withDb((trx) =>
       // jsonb の列は文字列にして渡す(withJsonb と同じ理由)
       trx.insertInto("admin_audit_log").values({ admin_id: admin.id, action, target_type: targetType, target_id: targetId, detail: JSON.stringify(detail) }).execute(),
     );
@@ -53,13 +53,13 @@ export async function audit(
 export async function banUser(admin: AdminUser, targetId: string, reason: string): Promise<void> {
   if (targetId === admin.id) throw new ModerationError("自分自身はBANできません", 409);
 
-  const target = await asService((trx) => trx.selectFrom("profiles").select(["id", "role", "banned_at"]).where("id", "=", targetId).executeTakeFirst());
+  const target = await withDb((trx) => trx.selectFrom("profiles").select(["id", "role", "banned_at"]).where("id", "=", targetId).executeTakeFirst());
   if (!target) throw new ModerationError("ユーザーが見つかりません", 404);
   if (target.role === "admin") throw new ModerationError("管理者はBANできません", 409);
 
   await orFail(
     () =>
-      asService((trx) =>
+      withDb((trx) =>
         trx.updateTable("profiles").set({ banned_at: new Date().toISOString(), ban_reason: reason || null }).where("id", "=", targetId).execute(),
       ),
     "BANに失敗しました",
@@ -67,18 +67,18 @@ export async function banUser(admin: AdminUser, targetId: string, reason: string
 
   // 持っているセッションも全部無効にする(BAN 中は新しいセッションも作れない)
   await orFail(
-    () => asService((trx) => trx.deleteFrom("ba_session").where("userId", "=", targetId).execute()),
+    () => withDb((trx) => trx.deleteFrom("ba_session").where("userId", "=", targetId).execute()),
     "データへのアクセスは止めましたが、ログイン中のセッションを消せませんでした",
   );
   await audit(admin, "user.ban", "user", targetId, { reason });
 }
 
 export async function unbanUser(admin: AdminUser, targetId: string): Promise<void> {
-  const target = await asService((trx) => trx.selectFrom("profiles").select(["id", "banned_at"]).where("id", "=", targetId).executeTakeFirst());
+  const target = await withDb((trx) => trx.selectFrom("profiles").select(["id", "banned_at"]).where("id", "=", targetId).executeTakeFirst());
   if (!target) throw new ModerationError("ユーザーが見つかりません", 404);
 
   await orFail(
-    () => asService((trx) => trx.updateTable("profiles").set({ banned_at: null, ban_reason: null }).where("id", "=", targetId).execute()),
+    () => withDb((trx) => trx.updateTable("profiles").set({ banned_at: null, ban_reason: null }).where("id", "=", targetId).execute()),
     "BAN解除に失敗しました",
   );
   await audit(admin, "user.unban", "user", targetId);
@@ -86,7 +86,7 @@ export async function unbanUser(admin: AdminUser, targetId: string): Promise<voi
 
 /** ひとこと日記の投稿を削除する(添付写真も消す)。削除した本文の一部は監査ログに残す */
 export async function deleteDiaryEntry(admin: AdminUser, entryId: string): Promise<void> {
-  const entry = await asService((trx) =>
+  const entry = await withDb((trx) =>
     trx.selectFrom("diary_entries").select(["id", "user_id", "body", "photo_path"]).where("id", "=", entryId).executeTakeFirst(),
   );
   if (!entry) throw new ModerationError("投稿が見つかりません", 404);
@@ -98,7 +98,7 @@ export async function deleteDiaryEntry(admin: AdminUser, entryId: string): Promi
       throw new ModerationError(`写真を削除できませんでした: ${e instanceof Error ? e.message : String(e)}`, 502);
     }
   }
-  await orFail(() => asService((trx) => trx.deleteFrom("diary_entries").where("id", "=", entryId).execute()), "投稿を削除できませんでした");
+  await orFail(() => withDb((trx) => trx.deleteFrom("diary_entries").where("id", "=", entryId).execute()), "投稿を削除できませんでした");
 
   await audit(admin, "diary_entry.delete", "diary_entry", entryId, {
     user_id: entry.user_id,
@@ -121,7 +121,7 @@ const reviewReportId = (id: string) => id as unknown as number;
  */
 export async function resolveReport(admin: AdminUser, kind: ReportKind, reportId: string, action: ReportAction, banReason = ""): Promise<void> {
   if (kind === "diary") {
-    const report = await asService((trx) =>
+    const report = await withDb((trx) =>
       trx.selectFrom("diary_reports").select(["id", "entry_id", "reported_user_id", "status"]).where("id", "=", reportId).executeTakeFirst(),
     );
     if (!report) throw new ModerationError("報告が見つかりません", 404);
@@ -129,7 +129,7 @@ export async function resolveReport(admin: AdminUser, kind: ReportKind, reportId
     if (action === "delete_content") {
       // 投稿が既に削除されていても、報告は処理済みにできる(=本人が消した場合など)
       const entryId = report.entry_id;
-      const entry = entryId ? await asService((trx: Db) => trx.selectFrom("diary_entries").select("id").where("id", "=", entryId).executeTakeFirst()) : undefined;
+      const entry = entryId ? await withDb((trx: Db) => trx.selectFrom("diary_entries").select("id").where("id", "=", entryId).executeTakeFirst()) : undefined;
       if (entry) await deleteDiaryEntry(admin, entry.id);
     } else if (action === "ban_author") {
       if (!report.reported_user_id) throw new ModerationError("投稿者のアカウントは既に削除されています", 409);
@@ -137,55 +137,55 @@ export async function resolveReport(admin: AdminUser, kind: ReportKind, reportId
     }
 
     const status = action === "dismiss" ? ("dismissed" as const) : ("actioned" as const);
-    await orFail(() => asService((trx) => trx.updateTable("diary_reports").set({ status }).where("id", "=", reportId).execute()), "報告を更新できませんでした");
+    await orFail(() => withDb((trx) => trx.updateTable("diary_reports").set({ status }).where("id", "=", reportId).execute()), "報告を更新できませんでした");
     await audit(admin, `report.diary.${action}`, "diary_report", reportId, { status });
     return;
   }
 
-  const report = await asService((trx) =>
+  const report = await withDb((trx) =>
     trx.selectFrom("review_reports").select(["id", "review_id"]).where("id", "=", reviewReportId(reportId)).executeTakeFirst(),
   );
   if (!report) throw new ModerationError("通報が見つかりません", 404);
 
   if (action === "delete_content") {
     await orFail(
-      () => asService((trx) => trx.updateTable("reviews").set({ status: "hidden" }).where("id", "=", report.review_id).execute()),
+      () => withDb((trx) => trx.updateTable("reviews").set({ status: "hidden" }).where("id", "=", report.review_id).execute()),
       "レビューを非表示にできませんでした",
     );
   } else if (action === "ban_author") {
-    const review = await asService((trx) => trx.selectFrom("reviews").select("user_id").where("id", "=", report.review_id).executeTakeFirst());
+    const review = await withDb((trx) => trx.selectFrom("reviews").select("user_id").where("id", "=", report.review_id).executeTakeFirst());
     if (!review) throw new ModerationError("レビューが見つかりません", 404);
     await banUser(admin, review.user_id, banReason || "レビューの通報を受けての対応");
   }
 
   await orFail(
-    () => asService((trx) => trx.updateTable("review_reports").set({ resolved: true }).where("id", "=", reviewReportId(reportId)).execute()),
+    () => withDb((trx) => trx.updateTable("review_reports").set({ resolved: true }).where("id", "=", reviewReportId(reportId)).execute()),
     "通報を更新できませんでした",
   );
   await audit(admin, `report.review.${action}`, "review_report", reportId);
 }
 
 export async function setReviewStatus(admin: AdminUser, reviewId: string, status: "visible" | "hidden"): Promise<void> {
-  const review = await asService((trx) => trx.selectFrom("reviews").select("id").where("id", "=", reviewId).executeTakeFirst());
+  const review = await withDb((trx) => trx.selectFrom("reviews").select("id").where("id", "=", reviewId).executeTakeFirst());
   if (!review) throw new ModerationError("レビューが見つかりません", 404);
-  await orFail(() => asService((trx) => trx.updateTable("reviews").set({ status }).where("id", "=", reviewId).execute()), "更新できませんでした");
+  await orFail(() => withDb((trx) => trx.updateTable("reviews").set({ status }).where("id", "=", reviewId).execute()), "更新できませんでした");
   await audit(admin, `review.${status}`, "review", reviewId);
 }
 
 export async function setDeveloperStatus(admin: AdminUser, userId: string, status: "approved" | "suspended"): Promise<void> {
-  const developer = await asService((trx) => trx.selectFrom("developers").select("user_id").where("user_id", "=", userId).executeTakeFirst());
+  const developer = await withDb((trx) => trx.selectFrom("developers").select("user_id").where("user_id", "=", userId).executeTakeFirst());
   if (!developer) throw new ModerationError("開発者が見つかりません", 404);
   const patch = status === "approved" ? { status, verified_at: new Date().toISOString() } : { status };
-  await orFail(() => asService((trx) => trx.updateTable("developers").set(patch).where("user_id", "=", userId).execute()), "更新できませんでした");
+  await orFail(() => withDb((trx) => trx.updateTable("developers").set(patch).where("user_id", "=", userId).execute()), "更新できませんでした");
   await audit(admin, `developer.${status}`, "developer", userId);
 }
 
 export async function setAppStatus(admin: AdminUser, appId: string, status: "published" | "suspended"): Promise<void> {
-  const app = await asService((trx) => trx.selectFrom("apps").select(["id", "status"]).where("id", "=", appId).executeTakeFirst());
+  const app = await withDb((trx) => trx.selectFrom("apps").select(["id", "status"]).where("id", "=", appId).executeTakeFirst());
   if (!app) throw new ModerationError("アプリが見つかりません", 404);
   if (status === "published") {
     // 公開できるのは、公開済みのリリースが1つ以上あるアプリだけ(空のアプリを出さない)
-    const { count } = await asService((trx) =>
+    const { count } = await withDb((trx) =>
       trx
         .selectFrom("app_releases")
         .select((eb) => eb.fn.countAll<number>().as("count"))
@@ -195,6 +195,6 @@ export async function setAppStatus(admin: AdminUser, appId: string, status: "pub
     );
     if (!Number(count)) throw new ModerationError("公開中のリリースがないので、公開にできません", 409);
   }
-  await orFail(() => asService((trx) => trx.updateTable("apps").set({ status }).where("id", "=", appId).execute()), "更新できませんでした");
+  await orFail(() => withDb((trx) => trx.updateTable("apps").set({ status }).where("id", "=", appId).execute()), "更新できませんでした");
   await audit(admin, `app.${status}`, "app", appId, { from: app.status });
 }

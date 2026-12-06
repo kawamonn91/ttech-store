@@ -1,6 +1,6 @@
 import { sql } from "kysely";
-import { asService } from "@/lib/db";
-import { asDiaryUser, noContent, withDiaryUser } from "@/lib/diary-api";
+import { withDb } from "@/lib/db";
+import { noContent, withDiaryUser } from "@/lib/diary-api";
 import { jsonError } from "@/lib/http";
 import { deleteObject, listKeys, mediaKey } from "@/lib/r2";
 
@@ -11,7 +11,7 @@ import { deleteObject, listKeys, mediaKey } from "@/lib/r2";
 export async function DELETE(request: Request) {
   return withDiaryUser(request, async (user) => {
     // 消せないアカウントなら、写真に触る前に断る(写真だけ消えてアカウントが残るのを防ぐ)
-    const blocker = await asService(async (trx) => {
+    const blocker = await withDb(async (trx) => {
       const profile = await trx.selectFrom("profiles").select("role").where("id", "=", user.id).executeTakeFirst();
       if (profile?.role !== "user") return jsonError("管理者・開発者のアカウントは、アプリからは削除できません", 400);
       const { count } = await trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("developer_id", "=", user.id).executeTakeFirstOrThrow();
@@ -27,7 +27,7 @@ export async function DELETE(request: Request) {
       console.error("diary account photos delete failed", e);
       return jsonError("写真を削除できませんでした。時間をおいてもう一度お試しください", 500);
     }
-    await asDiaryUser(user, (trx) => sql`select public.diary_delete_account_as(${user.id})`.execute(trx));
+    await withDb((trx) => sql`select public.diary_delete_account_as(${user.id})`.execute(trx));
     return noContent();
   });
 }

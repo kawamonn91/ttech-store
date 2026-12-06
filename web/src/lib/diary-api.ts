@@ -1,17 +1,17 @@
 import { z } from "zod";
 import { currentUserFromBearer, type CurrentUser } from "./current-user";
-import { asUser, isUuid, type Db } from "./db";
+import { isUuid } from "./db";
 import { internalError, jsonError } from "./http";
 
 // 日記アプリ向けの API(src/app/api/v1/diary/)の共通部分。
-// ログインは Bearer だけ。中身はすべて asUser で動かすので、RLS がそのまま効く(誰が何を見られるかは PostgREST の頃と同じ)。
+// ログインは Bearer だけ。誰が何を見られるかは、各ルートと src/lib/authz.ts で判定する(DB に RLS は無い)。
 
 /** DB のエラーを、日記アプリに返す応答にする */
 export function diaryErrorResponse(e: unknown): Response {
   const code = (e as { code?: string } | null)?.code;
   const message = e instanceof Error ? e.message : String(e);
   if (code === "P0001") return jsonError(message, 400); // 関数の raise exception(日本語の文言)
-  if (code === "42501") return jsonError("この操作はできません", 403); // RLS の拒否
+  if (code === "42501") return jsonError("この操作はできません", 403); // 権限の拒否
   if (code === "23505") return jsonError("すでに登録されています", 409);
   if (code === "23503") return jsonError("相手が見つかりません", 404);
   if (code === "23514" || code === "22P02" || code === "22007" || code === "22008") return jsonError("入力が正しくありません", 400); // CHECK 制約・型の変換
@@ -30,11 +30,6 @@ export async function withDiaryUser(request: Request, fn: (user: CurrentUser) =>
   } catch (e) {
     return diaryErrorResponse(e);
   }
-}
-
-/** 本人として DB を使う(withDiaryUser の中で) */
-export function asDiaryUser<T>(user: CurrentUser, fn: (trx: Db) => Promise<T>): Promise<T> {
-  return asUser({ id: user.id, aal: user.aal }, fn);
 }
 
 export const noContent = () => new Response(null, { status: 204 });

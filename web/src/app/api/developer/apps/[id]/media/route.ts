@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
 import { addAppMedia, removeScreenshot } from "@/lib/app-media";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { appSuspendedResponse, loadOwnApp, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (file.size > DEVELOPER_LIMITS.maxImageBytes) return jsonError(`画像は ${DEVELOPER_LIMITS.maxImageBytes / 1024 / 1024}MB 以下にしてください`, 413);
 
   try {
-    const result = await asService(async (trx) => {
+    const result = await withDb(async (trx) => {
       const app = await loadOwnApp(trx, id, user.id);
       if (!app) return { error: "アプリが見つかりません", status: 404 };
       if (app.status === "suspended") return "suspended" as const;
@@ -49,7 +49,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const result = await asService(async (trx) => {
+    const result = await withDb(async (trx) => {
       const app = await loadOwnApp(trx, id, user.id);
       if (!app) return { error: "アプリが見つかりません", status: 404 };
       return removeScreenshot(trx, app, body.data.path);

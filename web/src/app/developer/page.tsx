@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/developer";
 import { APP_STATUS_LABEL, TONE_CLASS } from "@/lib/release-status";
 import { jsonArrayFrom } from "kysely/helpers/postgres";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { RegisterForm } from "./RegisterForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -24,7 +24,7 @@ export default async function DeveloperPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/developer");
 
-  const developer = await asService((trx) =>
+  const developer = await withDb((trx) =>
     trx.selectFrom("developers").select(["name", "status", "review_mode"]).where("user_id", "=", user.id).executeTakeFirst(),
   );
 
@@ -83,7 +83,7 @@ export default async function DeveloperPage() {
     );
   }
 
-  const apps = await asService((trx) =>
+  const apps = await withDb((trx) =>
     trx
       .selectFrom("apps")
       .select((eb) => [

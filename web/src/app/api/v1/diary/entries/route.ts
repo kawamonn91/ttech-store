@@ -1,5 +1,6 @@
+import { withDb } from "@/lib/db";
 import { sql } from "kysely";
-import { asDiaryUser, created, entryInput, readJson, restoreInput, withDiaryUser } from "@/lib/diary-api";
+import { created, entryInput, readJson, restoreInput, withDiaryUser } from "@/lib/diary-api";
 import { jsonError, jsonOk } from "@/lib/http";
 import { diaryEntryVisibleTo } from "@/lib/authz";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const limitParam = Number(url.searchParams.get("limit") ?? 100);
     const limit = Number.isInteger(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 100;
 
-    const rows = await asDiaryUser(user, (trx) => {
+    const rows = await withDb((trx) => {
       if (scope === "mine") return trx.selectFrom("diary_entries").selectAll().where("user_id", "=", user.id).orderBy("entry_date", "desc").execute();
       return trx.selectFrom("diary_entries").selectAll().where(diaryEntryVisibleTo(user.id)).orderBy("entry_date", "desc").orderBy("created_at", "desc").limit(limit).execute();
     });
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     const parsed = entryInput(user.id).safeParse(await readJson(request));
     if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? "リクエストが不正です", 400);
     const e = parsed.data;
-    await asDiaryUser(user, (trx) =>
+    await withDb((trx) =>
       trx
         .insertInto("diary_entries")
         .values({ id: e.id, user_id: user.id, body: e.body, visibility: e.visibility, photo_path: e.photo_path ?? null, mentioned_user_ids: e.mentioned_user_ids })
@@ -46,11 +47,11 @@ export async function PUT(request: Request) {
     if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? "リクエストが不正です", 400);
     if (parsed.data.length === 0) return jsonOk({});
     // 他人の投稿と同じ id は上書きしない(RLS の diary_entries_update と同じく、拒否 = 403)
-    const othersRow = await asDiaryUser(user, (trx) =>
+    const othersRow = await withDb((trx) =>
       trx.selectFrom("diary_entries").select("id").where("id", "in", parsed.data.map((e) => e.id)).where("user_id", "<>", user.id).limit(1).executeTakeFirst(),
     );
     if (othersRow) return jsonError("この操作はできません", 403);
-    await asDiaryUser(user, (trx) =>
+    await withDb((trx) =>
       trx
         .insertInto("diary_entries")
         .values(

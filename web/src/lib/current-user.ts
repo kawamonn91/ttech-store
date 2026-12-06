@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { auth } from "./auth";
-import { asService, type DbUser } from "./db";
+import { withDb, type DbUser } from "./db";
 import { hasVerifiedTotp } from "./mfa";
 
 // ログイン中のユーザーの取り出し口。ログインは Better Auth のセッション(Web は Cookie、アプリは Bearer)。
@@ -13,7 +13,7 @@ export interface CurrentUser extends DbUser {
 
 /** BAN 中なら true(セッションがあってもログインしていない扱いにする) */
 async function isBanned(userId: string): Promise<boolean> {
-  const row = await asService((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
+  const row = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
   return Boolean(row?.banned_at);
 }
 
@@ -52,7 +52,7 @@ export async function currentUser(request?: Request): Promise<CurrentUser | null
  * 戻り値: "ok"・"totp_required"(管理者だが aal2 でない)・"no"(管理者でない)
  */
 export async function adminStatus(user: CurrentUser): Promise<"ok" | "totp_required" | "no"> {
-  const profile = await asService((trx) => trx.selectFrom("profiles").select(["role", "banned_at"]).where("id", "=", user.id).executeTakeFirst());
+  const profile = await withDb((trx) => trx.selectFrom("profiles").select(["role", "banned_at"]).where("id", "=", user.id).executeTakeFirst());
   if (profile?.role !== "admin" || profile.banned_at) return "no";
   if (user.aal !== "aal2" && (await hasVerifiedTotp(user.id))) return "totp_required";
   return "ok";

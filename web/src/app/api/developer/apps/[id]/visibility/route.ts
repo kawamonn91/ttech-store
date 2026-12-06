@@ -1,4 +1,4 @@
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { z } from "zod";
 import { appSuspendedResponse, loadOwnApp, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    return await asService(async (trx) => {
+    return await withDb(async (trx) => {
       const app = await loadOwnApp(trx, id, user.id);
       if (!app) return jsonError("アプリが見つかりません", 404);
       if (app.status === "suspended") return appSuspendedResponse();

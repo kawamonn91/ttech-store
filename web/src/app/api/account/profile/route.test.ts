@@ -30,11 +30,10 @@ describe("PATCH /api/account/profile", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("本人の権限(asUser)で、前後の空白を除いて保存する", async () => {
+  it("本人の行だけを、前後の空白を除いて保存する", async () => {
     expect((await call({ display_name: "  花子 " })).status).toBe(200);
     const [c] = fake.callsTo("profiles", "update");
-    expect(c.role).toBe("user");
-    expect(c.user?.id).toBe("u1");
+    expect(c.chain).toContainEqual(["where", ["id", "=", "u1"]]);
     expect(c.payload).toEqual({ display_name: "花子" });
   });
 

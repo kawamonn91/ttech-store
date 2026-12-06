@@ -21,7 +21,7 @@ pg.types.setTypeParser(pg.types.builtins.NUMERIC, (v) => Number(v));
 
 export type Db = Transaction<DB>;
 
-/** RLS の判定に渡す「誰のリクエストか」。aal は2段階認証済みか(管理者の判定 is_admin() が使う) */
+/** 「誰のリクエストか」。aal は2段階認証済みか(管理者の判定 adminStatus が使う) */
 export interface DbUser {
   id: string;
   aal: "aal1" | "aal2";
@@ -39,39 +39,12 @@ function db(): Kysely<DB> {
   return globalForDb.ttechDb;
 }
 
-async function begin(trx: Db, role: "anon" | "authenticated" | "service_role", claims: Record<string, unknown>) {
-  // PostgREST と同じく、トランザクションの中だけで有効な設定にする(true = local)
-  await sql`select set_config('request.jwt.claims', ${JSON.stringify(claims)}, true)`.execute(trx);
-  if (role === "anon") await sql`set local role anon`.execute(trx);
-  else if (role === "authenticated") await sql`set local role authenticated`.execute(trx);
-  else await sql`set local role service_role`.execute(trx);
-}
-
-/** 未ログインの人と同じ権限で実行する(RLS が効く。公開データの読み取り用) */
-export function asAnon<T>(fn: (trx: Db) => Promise<T>): Promise<T> {
-  return db().transaction().execute(async (trx) => {
-    await begin(trx, "anon", { role: "anon" });
-    return fn(trx);
-  });
-}
-
-/** ログイン中のユーザーとして実行する(RLS が効く) */
-export function asUser<T>(user: DbUser, fn: (trx: Db) => Promise<T>): Promise<T> {
-  return db().transaction().execute(async (trx) => {
-    await begin(trx, "authenticated", { sub: user.id, role: "authenticated", aal: user.aal });
-    return fn(trx);
-  });
-}
-
 /**
- * サーバーの権限で実行する(RLS を通らない)。これまでの serviceClient() と同じ扱い:
- * 管理者の確認・署名の検証などの認可チェックを通った後にだけ使うこと。
+ * 1つのトランザクションの中で fn を実行する。DB に RLS は無い(フェーズ7)ので、
+ * 「誰が何を読み書きできるか」は呼ぶ側のコード(src/lib/authz.ts・ログインと管理者の確認など)で判定してから使うこと。
  */
-export function asService<T>(fn: (trx: Db) => Promise<T>): Promise<T> {
-  return db().transaction().execute(async (trx) => {
-    await begin(trx, "service_role", { role: "service_role" });
-    return fn(trx);
-  });
+export function withDb<T>(fn: (trx: Db) => Promise<T>): Promise<T> {
+  return db().transaction().execute(fn);
 }
 
 /**

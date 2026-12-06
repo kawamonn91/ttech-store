@@ -1,5 +1,5 @@
 import { requireAdmin } from "@/lib/admin";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError } from "@/lib/http";
 import { finalizeUploadedRelease } from "@/lib/release-upload";
 
@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!isUuid(id)) return jsonError("リクエストが不正です", 400);
 
   try {
-    const release = await asService((trx) =>
+    const release = await withDb((trx) =>
       trx.selectFrom("app_releases").select(["id", "app_id", "apk_key", "status"]).where("id", "=", id).executeTakeFirst(),
     );
     if (!release) return jsonError("リリースが見つかりません", 404);

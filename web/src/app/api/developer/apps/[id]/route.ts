@@ -1,4 +1,4 @@
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { appSuspendedResponse, categoryExists, firstIssue, loadOwnApp, nameProblem, requireDeveloper, UpdateAppBody } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
@@ -18,7 +18,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   try {
-    return await asService(async (trx) => {
+    return await withDb(async (trx) => {
       const app = await loadOwnApp(trx, id, user.id);
       if (!app) return jsonError("アプリが見つかりません", 404);
       if (app.status === "suspended") return appSuspendedResponse();

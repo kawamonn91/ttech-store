@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const releaseId = crypto.randomUUID();
     const key = uploadKey(appId, releaseId);
-    const found = await asService(async (trx) => {
+    const found = await withDb(async (trx) => {
       const app = await trx.selectFrom("apps").select("id").where("id", "=", appId).executeTakeFirst();
       if (!app) return false;
       await trx

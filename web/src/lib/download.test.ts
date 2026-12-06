@@ -12,7 +12,7 @@ vi.mock("./db", () => {
     apply: () => chain,
   });
   return {
-    asService: async (fn: (trx: unknown) => Promise<unknown>) => fn(chain),
+    withDb: async (fn: (trx: unknown) => Promise<unknown>) => fn(chain),
     sql: () => ({ execute: async () => record() }),
   };
 });

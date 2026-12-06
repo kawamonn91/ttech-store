@@ -81,7 +81,7 @@ Bluetooth・NFC・USB・ローカルソケット・VPN など、権限がなく�
 - **なりすまし対策**: 開発者名・アプリ名に「公式」「Google」など紛らわしい語は使えない。パッケージ名は OS・他社・運営のもの(`com.google.`・`com.ttech.` など)が予約されている。開発者名の重複は大文字小文字を区別せずに禁止。
 - **利用枠**: 1人あたり、アプリ10本・アップロード24時間に10回・APK 200MB・スクリーンショット8枚(`lib/app-rules.ts`の`DEVELOPER_LIMITS`。画面の表示もここから読む)。
 - **画像**: サーバーで検査し、PNGに作り直して保存(`lib/images.ts`)。画像に見せかけたファイル・位置情報などのメタデータは配信しない。
-- **直接作成の禁止**: アプリ・リリースの作成と、アイコン・スクリーンショットのパスの設定は、API(service_role)経由だけ(RLS・列権限で閉じている)。
+- **直接作成の禁止**: アプリ・リリースの作成と、アイコン・スクリーンショットのパスの設定は、API 経由だけ(DB に直接つなげるのは Web だけで、API が開発者の確認と所有者の照合をしてから書く)。
 - **停止**: 管理コンソール・管理アプリから、開発者・アプリをいつでも停止できる。
 
 ## ストアアプリ(Android)側の対応
@@ -134,7 +134,7 @@ ANDROID_HOME=<Android SDK> node workers/scan/facts-cli.mjs app-release.apk
 |---|---|
 | ワーカー(ZIP・マニフェスト・DEX・署名) | `node --test "workers/scan/*.test.mjs"` |
 | Web(ルール・判定・自動公開・開発者API・画像・R2) | `cd web && npm test` |
-| DB(RLS・列権限・制約) | `cd web && npm run test:db` |
+| DB(トリガー・制約・関数) | `cd web && npm run test:db` |
 
 ## 今後(未実装)
 

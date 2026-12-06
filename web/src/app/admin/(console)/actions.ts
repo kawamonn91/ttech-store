@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ensureAdminDeveloper } from "@/lib/admin";
 import { DEVELOPER_LIMITS, PACKAGE_RE, SLUG_RE } from "@/lib/app-rules";
-import { asService, isUniqueViolation } from "@/lib/db";
+import { withDb, isUniqueViolation } from "@/lib/db";
 import { ModerationError, setAppStatus as setAppStatusWithAudit } from "@/lib/moderation";
 import { getAdminUser } from "@/lib/admin";
 
@@ -42,7 +42,7 @@ export async function createApp(_prev: ActionState, form: FormData): Promise<Act
   await ensureAdminDeveloper(admin);
   let id: string;
   try {
-    const created = await asService((trx) =>
+    const created = await withDb((trx) =>
       trx
         .insertInto("apps")
         .values({
@@ -83,7 +83,7 @@ export async function updateApp(appId: string, _prev: ActionState, form: FormDat
   const f = parsed.data;
 
   const failed = await tryUpdate(() =>
-    asService((trx) =>
+    withDb((trx) =>
       trx
         .updateTable("apps")
         .set({ name: f.name, short_desc: f.shortDesc, description: f.description, category_id: f.categoryId ?? null })
@@ -112,7 +112,7 @@ export async function setAppStatus(appId: string, status: "published" | "suspend
 
 export async function setFeatured(appId: string, featured: boolean): Promise<ActionState> {
   await requireAdminOrThrow();
-  const failed = await tryUpdate(() => asService((trx) => trx.updateTable("apps").set({ featured }).where("id", "=", appId).execute()));
+  const failed = await tryUpdate(() => withDb((trx) => trx.updateTable("apps").set({ featured }).where("id", "=", appId).execute()));
   if (failed) return failed;
   revalidatePath(`/admin/apps/${appId}`);
   return {};

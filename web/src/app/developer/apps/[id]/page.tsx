@@ -6,7 +6,7 @@ import { getSessionUser } from "@/lib/developer";
 import { mediaUrl } from "@/lib/dto";
 import type { Finding } from "@/lib/policy";
 import { APP_STATUS_LABEL, releaseState, TONE_CLASS } from "@/lib/release-status";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { AutoRefresh } from "../../AutoRefresh";
 import { Findings } from "../../Findings";
 import { AppEditForm } from "./AppEditForm";
@@ -50,7 +50,7 @@ export default async function DeveloperAppPage({ params }: { params: Promise<{ i
   if (!isUuid(id)) notFound();
 
   // 自分のアプリだけ(他人のアプリは、存在しないものと同じ扱い)
-  const found = await asService(async (trx) => {
+  const found = await withDb(async (trx) => {
     const app = await trx
       .selectFrom("apps")
       .select(["id", "slug", "name", "short_desc", "description", "category_id", "icon_path", "screenshots", "status", "package_name", "download_count"])

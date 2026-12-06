@@ -1,5 +1,5 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, isUniqueViolation, sql, withJsonb } from "./db";
+import { withDb, isUniqueViolation, sql, withJsonb } from "./db";
 import { env } from "./env";
 import { sendAdminMail, sendMailTo, type MailMessage } from "./mail";
 import { developerReleaseMail, releaseAutoPublishedMail, releaseNeedsReviewMail, type ReleaseReviewInfo } from "./notify";
@@ -46,7 +46,7 @@ async function bestEffort(label: string, send: () => Promise<void>): Promise<voi
  * DB の更新は1つのトランザクションで行い、通知は確定した後に送る。
  */
 export async function reviewScannedRelease(releaseId: string, result: ScanResult): Promise<ReviewResult> {
-  const outcome = await asService(async (trx) => {
+  const outcome = await withDb(async (trx) => {
     const release = await trx
       .selectFrom("app_releases")
       .select((eb) => [

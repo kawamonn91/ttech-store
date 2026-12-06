@@ -1,5 +1,5 @@
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { appSuspendedResponse, CreateReleaseBody, firstIssue, loadOwnApp, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const releaseId = crypto.randomUUID();
     const key = uploadKey(appId, releaseId);
-    const problem = await asService(async (trx) => {
+    const problem = await withDb(async (trx) => {
       const app = await loadOwnApp(trx, appId, user.id);
       if (!app) return jsonError("アプリが見つかりません", 404);
       if (app.status === "suspended") return appSuspendedResponse();

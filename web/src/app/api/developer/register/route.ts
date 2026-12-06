@@ -1,4 +1,4 @@
-import { asService, isUniqueViolation } from "@/lib/db";
+import { withDb, isUniqueViolation } from "@/lib/db";
 import { firstIssue, nameProblem, RegisterBody, requireUser } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { sendAdminMail } from "@/lib/mail";
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   if (!contactEmail) return jsonError("連絡先のメールアドレスを入力してください", 400);
 
   try {
-    const existing = await asService((trx) => trx.selectFrom("developers").select("status").where("user_id", "=", user.id).executeTakeFirst());
+    const existing = await withDb((trx) => trx.selectFrom("developers").select("status").where("user_id", "=", user.id).executeTakeFirst());
     if (existing?.status === "suspended") return jsonError("この開発者アカウントは停止されています。運営にお問い合わせください", 403, { code: "suspended" });
     if (existing?.status === "approved") return jsonOk({ ok: true, already: true });
 
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     };
     // 以前の申請フォームで「承認待ち(pending)」になっている人は、そのまま承認済みにする
     try {
-      await asService(async (trx) => {
+      await withDb(async (trx) => {
         if (existing) await trx.updateTable("developers").set(row).where("user_id", "=", user.id).execute();
         else await trx.insertInto("developers").values({ user_id: user.id, ...row }).execute();
       });

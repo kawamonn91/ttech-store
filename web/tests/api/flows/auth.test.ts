@@ -213,17 +213,13 @@ describe("2段階認証(TOTP)", () => {
 });
 
 describe("ログインの表は外から読めない", () => {
-  it.each(["ba_user", "ba_session", "ba_account", "ba_verification", "mfa_totp"])("%s: 未ログイン・一般ユーザーのロールでは読めない", async (table) => {
-    for (const role of ["anon", "authenticated"]) {
-      await db.query("begin");
-      try {
-        await db.query(`set local role ${role}`);
-        const rows = await db.query(`select * from public.${table} limit 1`).then((r) => r.rows, (e: { code?: string }) => e.code);
-        // 権限が無い(42501)か、読めても1行も見えない
-        expect(rows === "42501" || (Array.isArray(rows) && rows.length === 0), `${role}: ${JSON.stringify(rows).slice(0, 200)}`).toBe(true);
-      } finally {
-        await db.query("rollback");
-      }
-    }
+  // フェーズ7 で anon・authenticated のロールは無くなった。読めるのは Web(ttech_web)とログイン(ttech_auth)のロールだけ
+  it.each(["ba_user", "ba_session", "ba_account", "ba_verification", "mfa_totp"])("%s: Web とログインのロール以外には権限が無い", async (table) => {
+    const { rows } = await db.query(
+      `select r.rolname from pg_roles r
+       where has_table_privilege(r.oid, $1, 'select') and not r.rolsuper and r.rolname not in ('ttech_web', 'ttech_auth') and left(r.rolname, 3) <> 'pg_'`,
+      [`public.${table}`],
+    );
+    expect(rows.map((r: { rolname: string }) => r.rolname)).toEqual([]);
   });
 });
