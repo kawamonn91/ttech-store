@@ -6,7 +6,7 @@ export async function parseJsonBody<T extends z.ZodType>(request: Request, schem
   return schema.safeParse(await request.json().catch(() => ({})));
 }
 
-/** 公開カタログ用: CDN で少しだけキャッシュして Supabase への負荷を減らす */
+/** 公開カタログ用: CDN で少しだけキャッシュして DB への負荷を減らす */
 const PUBLIC_CACHE = "public, s-maxage=60, stale-while-revalidate=300";
 
 export function jsonOk<T>(data: T, opts: { cache?: boolean } = {}): NextResponse {

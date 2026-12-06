@@ -72,7 +72,7 @@ describe("メールの文面", () => {
   });
 });
 
-/** テーブルごとに固定の行を返す最小のSupabaseクライアント */
+/** テーブルごとに固定の行を返す最小の偽物 */
 /** 表ごとの読み取り結果を決めた偽物の DB にする */
 function fakeTables(tables: Record<string, unknown>): void {
   installFakeDb({ results: Object.fromEntries(Object.entries(tables).map(([t, rows]) => [`${t}.select`, rows])) });

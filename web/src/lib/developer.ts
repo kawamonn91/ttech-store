@@ -145,8 +145,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const user = await currentUserFromCookies();
   if (!user) return null;
   const info = await authUserInfo(user.id);
-  // 移行前の Supabase のログインのまま(LEGACY_SUPABASE_AUTH)で、Better Auth の行が無い人は、確認済みとして扱う(移行のときに確認済みを写している)
-  return { id: user.id, email: user.email ?? undefined, emailConfirmed: info ? info.emailVerified : true };
+  return { id: user.id, email: user.email ?? undefined, emailConfirmed: info?.emailVerified ?? false };
 }
 
 /** BANされていないか(BANされたユーザーは、開発者としての操作もできない) */

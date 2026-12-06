@@ -1,16 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getUser = vi.fn();
 const getSession = vi.fn();
 let banned: Set<string>;
 let verifiedTotp: Set<string>;
 let profiles: Record<string, { role: string; banned_at: string | null }>;
 
-vi.mock("./supabase", () => ({
-  publicClient: () => ({ auth: { getUser } }),
-  sessionClient: async () => ({ auth: { getUser, getSession: async () => ({ data: { session: { access_token: legacyCookieToken } } }) } }),
-}));
-let legacyCookieToken = "";
 vi.mock("./auth", () => ({ auth: () => ({ api: { getSession } }) }));
 vi.mock("./mfa", () => ({ hasVerifiedTotp: async (id: string) => verifiedTotp.has(id) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -38,13 +32,11 @@ function bearer(token: string): Request {
 const session = (id: string, aal?: string) => ({ user: { id, email: `${id}@example.test` }, session: { id: `s-${id}`, aal } });
 
 beforeEach(() => {
-  getUser.mockReset();
   getSession.mockReset();
   getSession.mockResolvedValue(null);
   banned = new Set();
   verifiedTotp = new Set();
   profiles = {};
-  vi.stubEnv("LEGACY_SUPABASE_AUTH", "");
 });
 
 describe("currentUserFromBearer(Better Auth)", () => {
@@ -72,52 +64,16 @@ describe("currentUserFromBearer(Better Auth)", () => {
     expect(await currentUserFromBearer(bearer("tok"))).toBeNull();
   });
 
-  it("セッションが無く、古いトークンの受け付けが切れていれば Supabase に問い合わせない", async () => {
-    expect(await currentUserFromBearer(bearer(jwt({ aal: "aal2" })))).toBeNull();
-    expect(getUser).not.toHaveBeenCalled();
+  it("Better Auth のセッションが無ければ、古い Supabase の形のトークンでも null", async () => {
+    expect(await currentUserFromBearer(bearer(jwt({ sub: "u1", aal: "aal2" })))).toBeNull();
   });
 });
 
-describe("currentUserFromBearer(古い Supabase のトークン。LEGACY_SUPABASE_AUTH=1)", () => {
-  beforeEach(() => vi.stubEnv("LEGACY_SUPABASE_AUTH", "1"));
-
-  it("Auth サーバーが認めなければ null", async () => {
-    getUser.mockResolvedValueOnce({ data: { user: null } });
-    expect(await currentUserFromBearer(bearer(jwt({ aal: "aal2" })))).toBeNull();
-  });
-
-  it("aal2 のトークンなら aal2", async () => {
-    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: "a@example.test" } } });
-    expect(await currentUserFromBearer(bearer(jwt({ aal: "aal2" })))).toEqual({ id: "u1", email: "a@example.test", aal: "aal2" });
-  });
-
-  it("aal1 や壊れたトークンなら aal1", async () => {
-    getUser.mockResolvedValue({ data: { user: { id: "u1", email: null } } });
-    expect((await currentUserFromBearer(bearer(jwt({ aal: "aal1" }))))?.aal).toBe("aal1");
-    expect((await currentUserFromBearer(bearer("not-a-jwt")))?.aal).toBe("aal1");
-    expect((await currentUserFromBearer(bearer("a.%%%.b")))?.aal).toBe("aal1");
-  });
-
-  it("BAN 中なら null", async () => {
-    banned.add("u1");
-    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: null } } });
-    expect(await currentUserFromBearer(bearer(jwt({ aal: "aal2" })))).toBeNull();
-  });
-});
-
-describe("currentUserFromCookies(古い Supabase の Cookie。LEGACY_SUPABASE_AUTH=1)", () => {
-  beforeEach(() => vi.stubEnv("LEGACY_SUPABASE_AUTH", "1"));
-
-  it("Better Auth のセッションが無ければ Supabase の Cookie を見る", async () => {
-    legacyCookieToken = jwt({ aal: "aal2" });
-    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: "a@example.test" } } });
-    expect(await currentUserFromCookies()).toEqual({ id: "u1", email: "a@example.test", aal: "aal2" });
-  });
-
-  it("BAN 中なら null(切り替えのあとの BAN は Supabase のトークンを無効にしないため)", async () => {
-    banned.add("u1");
-    getUser.mockResolvedValueOnce({ data: { user: { id: "u1", email: "a@example.test" } } });
+describe("currentUserFromCookies", () => {
+  it("Better Auth のセッションがあればユーザーを返し、無ければ null", async () => {
     expect(await currentUserFromCookies()).toBeNull();
+    getSession.mockResolvedValue(session("u1", "aal1"));
+    expect(await currentUserFromCookies()).toMatchObject({ id: "u1", aal: "aal1", sessionId: "s-u1" });
   });
 });
 

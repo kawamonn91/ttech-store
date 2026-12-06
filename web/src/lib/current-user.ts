@@ -1,27 +1,14 @@
 import { headers } from "next/headers";
 import { auth } from "./auth";
 import { asService, type DbUser } from "./db";
-import { env } from "./env";
 import { hasVerifiedTotp } from "./mfa";
-import { publicClient, sessionClient } from "./supabase";
 
 // ログイン中のユーザーの取り出し口。ログインは Better Auth のセッション(Web は Cookie、アプリは Bearer)。
-// 移行の途中だけ(LEGACY_SUPABASE_AUTH=1)、古い版のアプリの Supabase Auth のトークンも受け付ける(4-14 で切る。フェーズ6で消す)。
 
 export interface CurrentUser extends DbUser {
   email: string | null;
-  /** Better Auth のセッションの ID(2段階認証で aal2 に上げるときに使う)。古い Supabase のトークンのときは無い */
+  /** Better Auth のセッションの ID(2段階認証で aal2 に上げるときに使う) */
   sessionId?: string;
-}
-
-/** JWT の aal クレームを読む(古い Supabase のトークン用。署名の確認は getUser が Auth サーバーで済ませている) */
-export function aalOf(accessToken: string | undefined): "aal1" | "aal2" {
-  try {
-    const payload = JSON.parse(Buffer.from((accessToken ?? "").split(".")[1] ?? "", "base64url").toString("utf8"));
-    return payload?.aal === "aal2" ? "aal2" : "aal1";
-  } catch {
-    return "aal1";
-  }
 }
 
 /** BAN 中なら true(セッションがあってもログインしていない扱いにする) */
@@ -41,29 +28,9 @@ async function fromBetterAuth(h: Headers): Promise<CurrentUser | null> {
   return { id: found.user.id, email: found.user.email ?? null, aal, sessionId: found.session.id };
 }
 
-async function legacyFromCookies(): Promise<CurrentUser | null> {
-  const supabase = await sessionClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return null;
-  // 切り替えのあとの BAN は Better Auth のセッションを消すだけで、Supabase のトークンは無効にならない。ここで断る
-  if (await isBanned(data.user.id)) return null;
-  const { data: session } = await supabase.auth.getSession();
-  return { id: data.user.id, email: data.user.email ?? null, aal: aalOf(session.session?.access_token) };
-}
-
-async function legacyFromBearer(token: string): Promise<CurrentUser | null> {
-  const { data } = await publicClient().auth.getUser(token);
-  if (!data.user) return null;
-  if (await isBanned(data.user.id)) return null;
-  return { id: data.user.id, email: data.user.email ?? null, aal: aalOf(token) };
-}
-
 /** ブラウザのログイン(Cookie)のユーザー。いなければ null */
 export async function currentUserFromCookies(): Promise<CurrentUser | null> {
-  const user = await fromBetterAuth(new Headers(await headers()));
-  if (user) return user;
-  if (!env.legacySupabaseAuth()) return null;
-  return legacyFromCookies().catch(() => null);
+  return fromBetterAuth(new Headers(await headers()));
 }
 
 /** Authorization: Bearer のユーザー(ストアアプリなど)。いなければ null */
@@ -71,10 +38,7 @@ export async function currentUserFromBearer(request: Request): Promise<CurrentUs
   const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) return null;
   // Bearer だけを見る(同じ要求に Cookie が付いていても、それでログインしたことにしない)
-  const user = await fromBetterAuth(new Headers({ authorization: `Bearer ${token}` }));
-  if (user) return user;
-  if (!env.legacySupabaseAuth()) return null;
-  return legacyFromBearer(token).catch(() => null);
+  return fromBetterAuth(new Headers({ authorization: `Bearer ${token}` }));
 }
 
 /** Cookie を先に、なければ Bearer を見る */

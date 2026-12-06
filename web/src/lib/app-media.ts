@@ -38,7 +38,7 @@ export async function addAppMedia(trx: Db, app: MediaApp, kind: "icon" | "screen
     await deleteObject(mediaKey("app-media", path)).catch(() => {});
     throw error;
   }
-  // 置き換えられた古いアイコンは消す(失敗しても構わない。Supabase Storage にだけある古いものは、フェーズ6でまとめて消える)
+  // 置き換えられた古いアイコンは消す(失敗しても構わない)
   const old = app.icon_path;
   if (kind === "icon" && old && old !== path && old.startsWith(`${app.id}/`)) await deleteObject(mediaKey("app-media", old)).catch(() => {});
   return { path };

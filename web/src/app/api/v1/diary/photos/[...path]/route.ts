@@ -1,5 +1,4 @@
 import { asDiaryUser, withDiaryUser } from "@/lib/diary-api";
-import { env } from "@/lib/env";
 import { jsonError } from "@/lib/http";
 import { getObject, mediaKey } from "@/lib/r2";
 
@@ -28,10 +27,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
     const headers = { "Content-Type": type, "Cache-Control": "private, max-age=300" };
     const obj = await getObject(mediaKey("diary-media", joined));
     if (obj) return new Response(obj.body, { headers });
-    // 移行の途中の戻り道(R2 に複製する前の写真)。フェーズ6で消す
-    const key = env.supabaseServiceRoleKey();
-    const legacy = await fetch(`${env.supabaseUrl()}/storage/v1/object/diary-media/${joined}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
-    if (legacy.ok && legacy.body) return new Response(legacy.body, { headers });
     return notFound();
   });
 }

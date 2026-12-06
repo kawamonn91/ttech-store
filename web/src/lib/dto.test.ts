@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mediaUrl, toDetail, toLatest, toSummary, type AppRow, type ReleaseRow } from "./dto";
-
-beforeEach(() => vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co"));
-afterEach(() => vi.unstubAllEnvs());
 
 const row = (over: Partial<AppRow> = {}): AppRow => ({
   id: "app-1",

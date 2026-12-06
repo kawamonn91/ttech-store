@@ -1,7 +1,18 @@
 import { adminStatus, currentUserFromBearer, currentUserFromCookies } from "./current-user";
 import { asService } from "./db";
 import { jsonError } from "./http";
-import type { AdminUser } from "./supabase";
+
+export interface AdminUser {
+  id: string;
+  email: string | undefined;
+}
+
+/** ログイン中かつ管理者として振る舞えるユーザー(Cookie)を返す。それ以外は null(決まりは current-user.ts の adminStatus) */
+export async function getAdminUser(): Promise<AdminUser | null> {
+  const user = await currentUserFromCookies();
+  if (!user || (await adminStatus(user)) !== "ok") return null;
+  return { id: user.id, email: user.email ?? undefined };
+}
 
 /**
  * 管理用 Route Handler の入口。管理者でなければエラーレスポンスを返す。

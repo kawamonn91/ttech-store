@@ -33,7 +33,6 @@ const ops = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/admin", () => ({ requireAdmin: async () => auth }));
-vi.mock("@/lib/supabase", () => ({ serviceClient: () => ({ __svc: true }) }));
 vi.mock("@/lib/moderation", async (orig) => ({ ...(await orig<typeof import("@/lib/moderation")>()), ...ops }));
 vi.mock("@/lib/admin-queries", () => ops);
 vi.mock("@/lib/download", async (orig) => ({ ...(await orig<typeof import("@/lib/download")>()), issueDownload: ops.issueDownload }));

@@ -9,12 +9,6 @@ function required(name: string): string {
 }
 
 export const env = {
-  /** サーバーから Supabase への接続先。INTERNAL_SUPABASE_URL があれば(同じサーバーの中の Supabase)そちらへ直接つなぐ */
-  supabaseUrl: () => process.env.INTERNAL_SUPABASE_URL || required("NEXT_PUBLIC_SUPABASE_URL"),
-  /** ブラウザが使う公開の Supabase の URL。ログインの Cookie の名前もここから作る */
-  publicSupabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
-  supabaseAnonKey: () => required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
-  supabaseServiceRoleKey: () => required("SUPABASE_SERVICE_ROLE_KEY"),
   /** Web が PostgreSQL に直接つなぐ接続文字列(ロール ttech_web) */
   databaseUrl: () => required("DATABASE_URL"),
 
@@ -57,10 +51,8 @@ export const env = {
     if (!/^[0-9a-fA-F]{64}$/.test(v)) throw new Error("環境変数 MFA_ENCRYPTION_KEY は16進の64文字にしてください");
     return v;
   },
-  /** true ならメールアドレスの確認をせずに登録を終える(今の Supabase の autoconfirm に合わせる) */
+  /** true ならメールアドレスの確認をせずに登録を終える(手元の検証環境だけ true) */
   authAutoconfirm: () => process.env.AUTH_AUTOCONFIRM === "true",
-  /** 移行の途中だけ: Supabase Auth のトークンも受け付ける(古い版のアプリのため。フェーズ4の最後に外す) */
-  legacySupabaseAuth: () => process.env.LEGACY_SUPABASE_AUTH === "1",
   /** Better Auth の回数制限(ログイン・登録の総当たりを防ぐ)。手元のテストだけ off にする */
   authRateLimit: () => process.env.AUTH_RATE_LIMIT !== "off",
 };

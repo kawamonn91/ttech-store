@@ -1,8 +1,7 @@
 import type { DbUser } from "../db";
-import { fakeSupabase } from "./fake-supabase";
 
 /**
- * 単体テスト用の、Kysely の DB の偽物(fake-supabase.ts の Kysely 版)。
+ * 単体テスト用の、Kysely の DB の偽物。
  *
  * 使い方(テストファイルの先頭で):
  *   vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
@@ -191,19 +190,11 @@ export function isCountQuery(c: FakeDbCall): boolean {
   return c.chain.some(([m, a]) => m === "select" && typeof a[0] === "function");
 }
 
-const supabaseHolder = globalThis as unknown as { __fakeSupabaseClient?: unknown };
-
-/**
- * DB は fake-db、Auth と Storage は fake-supabase で記録する。results は supabase-js の頃の書き方のまま。
- * テストファイルで serviceClient を差し替えて使う:
- *   vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => legacySupabaseClient() }));
- */
-export function fakeLegacy(options: { results?: Record<string, LegacySpec> } & Record<string, unknown> = {}) {
-  const { results, ...rest } = options;
-  const supabase = fakeSupabase(rest as Parameters<typeof fakeSupabase>[0]);
-  supabaseHolder.__fakeSupabaseClient = supabase.client;
+/** DB の結果を supabase-js の頃の書き方({ data, error, count })で渡せる偽物(書き換え前のテストの移し替え用) */
+export function fakeLegacy(options: { results?: Record<string, LegacySpec>; rpc?: Record<string, LegacySpec> } = {}) {
+  const { results } = options;
   // RPC(sql`select * from public.f(p_a => ${x}, ...)`)は、関数名と引数を rpcCalls に記録し、rpc の結果を返す
-  const rpc = (rest.rpc ?? {}) as Record<string, LegacySpec>;
+  const rpc = options.rpc ?? {};
   const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
   const db = installFakeDb({
     results: Object.fromEntries(Object.entries(results ?? {}).map(([k, v]) => [k, fromLegacy(v)])),
@@ -216,9 +207,5 @@ export function fakeLegacy(options: { results?: Record<string, LegacySpec> } & R
       return Array.isArray(r) ? r : r == null ? [] : [r];
     },
   });
-  return { db, callsTo: db.callsTo, rpcCalls, authCalls: supabase.authCalls, storageCalls: supabase.storageCalls, client: supabase.client };
-}
-
-export function legacySupabaseClient(): never {
-  return supabaseHolder.__fakeSupabaseClient as never;
+  return { db, callsTo: db.callsTo, rpcCalls };
 }

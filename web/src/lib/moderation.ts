@@ -1,10 +1,10 @@
 import { asService, type Db } from "./db";
 import { deleteObject, mediaKey } from "./r2";
-import { serviceClient, type AdminUser } from "./supabase";
+import type { AdminUser } from "./admin";
 
 // 管理者の操作(BAN・投稿の削除・通報の処理・状態の変更)。DB は asService、
 // ログインの停止は Better Auth の表(セッションを消す。ログインはセッションを作るときのフックで断る)。
-// 写真の削除は R2 と、移行前の写真のために Supabase Storage(フェーズ6 で外す)。
+// 写真の削除は R2。
 
 /** 管理操作の失敗。message は管理者にそのまま見せてよい文言 */
 export class ModerationError extends Error {
@@ -15,8 +15,6 @@ export class ModerationError extends Error {
     super(message);
   }
 }
-
-/** Supabase Auth の ban_duration(約100年 = 実質、解除するまで永久) */
 
 /** DB の操作が失敗したら、管理者に見せる文言の ModerationError にする */
 async function orFail<T>(run: () => Promise<T>, message: string, status = 500): Promise<T> {
@@ -99,9 +97,6 @@ export async function deleteDiaryEntry(admin: AdminUser, entryId: string): Promi
     } catch (e) {
       throw new ModerationError(`写真を削除できませんでした: ${e instanceof Error ? e.message : String(e)}`, 502);
     }
-    // 移行の途中: Supabase Storage に残っている写真も消す(フェーズ6で消す)
-    const { error: storageError } = await serviceClient().storage.from("diary-media").remove([entry.photo_path]);
-    if (storageError) throw new ModerationError(`写真を削除できませんでした: ${storageError.message}`, 502);
   }
   await orFail(() => asService((trx) => trx.deleteFrom("diary_entries").where("id", "=", entryId).execute()), "投稿を削除できませんでした");
 

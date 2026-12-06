@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getAdminUser } from "@/lib/supabase";
+import { getAdminUser } from "@/lib/admin";
 import { LogoutButton } from "./LogoutButton";
 
 export const dynamic = "force-dynamic";

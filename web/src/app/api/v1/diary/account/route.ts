@@ -3,7 +3,6 @@ import { asService } from "@/lib/db";
 import { asDiaryUser, noContent, withDiaryUser } from "@/lib/diary-api";
 import { jsonError } from "@/lib/http";
 import { deleteObject, listKeys, mediaKey } from "@/lib/r2";
-import { serviceClient } from "@/lib/supabase";
 
 /**
  * アカウントと、それに紐づくすべてのデータを消す(関数 diary_delete_my_account。開発者・管理者は関数が断る)。
@@ -24,15 +23,6 @@ export async function DELETE(request: Request) {
     const folder = `diary/${user.id}`;
     try {
       for (const key of await listKeys(mediaKey("diary-media", `${folder}/`))) await deleteObject(key);
-      // 移行の途中: Supabase Storage に残っている写真も消す(フェーズ6で消す)
-      const storage = serviceClient().storage.from("diary-media");
-      const { data, error } = await storage.list(folder, { limit: 1000 });
-      if (error) throw error;
-      const paths = (data ?? []).filter((f) => f.id !== null).map((f) => `${folder}/${f.name}`);
-      if (paths.length > 0) {
-        const { error: removeError } = await storage.remove(paths);
-        if (removeError) throw removeError;
-      }
     } catch (e) {
       console.error("diary account photos delete failed", e);
       return jsonError("写真を削除できませんでした。時間をおいてもう一度お試しください", 500);

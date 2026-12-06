@@ -2,11 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { banUser, deleteDiaryEntry, ModerationError, resolveReport, setAppStatus, setDeveloperStatus, unbanUser } from "./moderation";
 import { fakeLegacy } from "./testing/fake-db";
 
-// DB は fake-db(BAN でセッションを消すのも DB)、Storage(移行前の写真)は fake-supabase で記録する
+// DB は fake-db(BAN でセッションを消すのも DB)、写真は R2(差し替え)
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 const r2 = vi.hoisted(() => ({ deleteObject: vi.fn(async () => {}) }));
 vi.mock("./r2", async (o) => ({ ...(await o<typeof import("./r2")>()), deleteObject: r2.deleteObject }));
-vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => (globalThis as unknown as { __fakeSupabaseClient?: unknown }).__fakeSupabaseClient }));
 
 const admin = { id: "admin-1", email: "admin@example.com" };
 
@@ -103,7 +102,6 @@ describe("deleteDiaryEntry", () => {
     r2.deleteObject.mockClear();
     await deleteDiaryEntry(admin, "e1");
     expect(r2.deleteObject).toHaveBeenCalledWith("media/diary-media/diary/u1/e1.jpg");
-    expect(fake.storageCalls).toEqual([{ bucket: "diary-media", op: "remove", paths: ["diary/u1/e1.jpg"] }]);
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(1);
     const detail = JSON.parse((fake.callsTo("admin_audit_log", "insert")[0].payload as { detail: string }).detail) as { body: string; had_photo: boolean };
     expect(detail.body).toHaveLength(200);
@@ -115,15 +113,12 @@ describe("deleteDiaryEntry", () => {
     r2.deleteObject.mockClear();
     await deleteDiaryEntry(admin, "e1");
     expect(r2.deleteObject).not.toHaveBeenCalled();
-    expect(fake.storageCalls).toHaveLength(0);
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(1);
   });
 
   it("写真の削除に失敗したら、投稿は消さない(写真だけ残る事故を防ぐ)", async () => {
-    const fake = fakeLegacy({
-      results: { "diary_entries.select": { data: { id: "e1", user_id: "u1", body: "x", photo_path: "p" } } },
-      storageRemove: () => ({ error: { message: "storage down" } }),
-    });
+    const fake = fakeLegacy({ results: { "diary_entries.select": { data: { id: "e1", user_id: "u1", body: "x", photo_path: "p" } } } });
+    r2.deleteObject.mockRejectedValueOnce(new Error("r2 down"));
     expect((await rejection(deleteDiaryEntry(admin, "e1"))).status).toBe(502);
     expect(fake.callsTo("diary_entries", "delete")).toHaveLength(0);
   });

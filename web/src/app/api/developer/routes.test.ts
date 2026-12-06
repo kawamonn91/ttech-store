@@ -1,10 +1,9 @@
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pgError, installFakeDb, type FakeDbCall } from "@/lib/testing/fake-db";
-import { fakeSupabase } from "@/lib/testing/fake-supabase";
 
 // ---- 認証(セッション)・R2・GitHub・メールは差し替える。判定・検証・DB操作は本物のコードを通す
-const state = vi.hoisted(() => ({ auth: null as null | { user: unknown; developer?: unknown }, storage: null as unknown }));
+const state = vi.hoisted(() => ({ auth: null as null | { user: unknown; developer?: unknown } }));
 vi.mock("@/lib/developer", async (orig) => {
   const actual = await orig<typeof import("@/lib/developer")>();
   const { jsonError } = await import("@/lib/http");
@@ -17,9 +16,8 @@ const r2 = vi.hoisted(() => ({
 vi.mock("@/lib/r2", async (orig) => ({ ...(await orig<typeof import("@/lib/r2")>()), ...r2 }));
 const dispatch = vi.hoisted(() => ({ dispatchScan: vi.fn() }));
 vi.mock("@/lib/scan-dispatch", () => dispatch);
-// DB は偽物(fake-db)、ファイル置き場(Storage)は fake-supabase の記録を使う
+// DB は偽物(fake-db)
 vi.mock("@/lib/db", async (original) => (await import("@/lib/testing/fake-db")).fakeDbModule(await original()));
-vi.mock("@/lib/supabase", async (orig) => ({ ...(await orig<typeof import("@/lib/supabase")>()), serviceClient: () => state.storage }));
 
 import { DELETE as deleteMedia, POST as postMedia } from "./apps/[id]/media/route";
 import { PATCH as patchApp } from "./apps/[id]/route";
@@ -36,8 +34,6 @@ const REL_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 /** 結果の書き方は以前(supabase-js)の { data, error, count } のまま。error は pg のエラーとして投げる */
 type Spec = { data?: unknown; error?: { message: string; code?: string } | null; count?: number } | ((c: FakeDbCall) => Spec);
 function fakes(options: { results?: Record<string, Spec> } = {}) {
-  const storage = fakeSupabase();
-  state.storage = storage.client;
   const toDb = (spec: Spec) => (call: FakeDbCall) => {
     const r = typeof spec === "function" ? spec(call) : spec;
     if (typeof r === "function") return undefined;
@@ -46,7 +42,7 @@ function fakes(options: { results?: Record<string, Spec> } = {}) {
     return r?.data ?? undefined;
   };
   const db = installFakeDb({ results: Object.fromEntries(Object.entries(options.results ?? {}).map(([k, v]) => [k, toDb(v)])) });
-  return { callsTo: db.callsTo, storageCalls: storage.storageCalls };
+  return { callsTo: db.callsTo };
 }
 
 function login(_fake: ReturnType<typeof fakes>, over: { user?: object } = {}) {

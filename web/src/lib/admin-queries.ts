@@ -6,7 +6,6 @@ import { ModerationError } from "./moderation";
 import type { Finding } from "./policy";
 import { headObject, mediaKey, presignDownload } from "./r2";
 import { authUserInfo } from "./auth-users";
-import { serviceClient } from "./supabase";
 
 /**
  * 管理アプリ向けの読み取り。サーバーの権限(asService)で読むので、
@@ -303,19 +302,12 @@ export async function listReports(opts: { openOnly: boolean; limit?: number }): 
 
 // ---------------------------------------------------------------- ひとこと日記の投稿
 
-/** 写真の署名付き URL。R2 にあるものは R2 の URL、まだ R2 に無いもの(移行前)は Supabase Storage の URL(戻り道。フェーズ6で消す) */
+/** 写真の署名付き URL(R2)。R2 に無い写真は URL を付けない */
 async function signedPhotoUrls(paths: string[]): Promise<Map<string, string>> {
-  if (paths.length === 0) return new Map();
   const urls = new Map<string, string>();
-  const legacy: string[] = [];
   for (const path of paths) {
     const key = mediaKey("diary-media", path);
     if (await headObject(key)) urls.set(path, await presignDownload(key, PHOTO_URL_TTL_SECONDS));
-    else legacy.push(path);
-  }
-  if (legacy.length > 0) {
-    const { data } = await serviceClient().storage.from("diary-media").createSignedUrls(legacy, PHOTO_URL_TTL_SECONDS);
-    for (const d of data ?? []) if (d.path && d.signedUrl) urls.set(d.path, d.signedUrl);
   }
   return urls;
 }

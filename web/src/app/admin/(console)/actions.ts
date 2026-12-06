@@ -7,7 +7,7 @@ import { ensureAdminDeveloper } from "@/lib/admin";
 import { DEVELOPER_LIMITS, PACKAGE_RE, SLUG_RE } from "@/lib/app-rules";
 import { asService, isUniqueViolation } from "@/lib/db";
 import { ModerationError, setAppStatus as setAppStatusWithAudit } from "@/lib/moderation";
-import { getAdminUser } from "@/lib/supabase";
+import { getAdminUser } from "@/lib/admin";
 
 async function requireAdminOrThrow() {
   const admin = await getAdminUser();

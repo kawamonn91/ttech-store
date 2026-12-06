@@ -6,7 +6,6 @@ import { fakeLegacy, type FakeDbCall } from "./testing/fake-db";
 vi.mock("./db", async (original) => (await import("./testing/fake-db")).fakeDbModule(await original()));
 const authInfo = vi.hoisted(() => vi.fn());
 vi.mock("./auth-users", () => ({ authUserInfo: authInfo }));
-vi.mock("./supabase", async (o) => ({ ...(await o<typeof import("./supabase")>()), serviceClient: () => (globalThis as unknown as { __fakeSupabaseClient?: unknown }).__fakeSupabaseClient }));
 
 describe("listUsers", () => {
   it("RPCの行を管理アプリ用の形にし、total を先頭行から取る", async () => {
