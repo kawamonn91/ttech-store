@@ -163,6 +163,7 @@ jobs:
           npm ci
           node scripts/write-local-env.mjs
           npm run test:api
+          SKIP_BUILD=1 npm run test:api:no-rls
       - name: Upload server log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
