@@ -8,3 +8,4 @@ CREATE OR REPLACE VIEW public.diary_public_profiles AS
     friend_code
    FROM public.profiles
   WHERE ((banned_at IS NULL) AND (NOT public.is_banned()));
+delete from ops.applied_migrations where name = '20261210000000_explicit_actor_functions';

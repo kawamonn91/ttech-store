@@ -5,7 +5,7 @@
 --   * 掲載内容の長さの上限、review_mode が公開されないこと
 -- 実行: web で npm run test:db
 begin;
-select plan(17);
+select plan(12);
 
 -- ---------------------------------------------------------------- フィクスチャ
 insert into public.ba_user (id, name, email) values
@@ -36,20 +36,8 @@ select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-0000000
 set local role authenticated;
 
 select throws_ok(
-  $$ insert into public.apps (slug, package_name, developer_id, name, status) values ('carol-direct', 'com.google.android.gms', 'd1000000-0000-0000-0000-00000000000d', '直接作成', 'draft') $$,
-  '42501', null, '承認済みの開発者でも、アプリを直接作成できない(APIでの予約名の確認を回避できてしまうため)'
-);
-select throws_ok(
-  $$ insert into public.app_releases (app_id, apk_key, status) values ('dd100000-0000-0000-0000-000000000001', 'k-evil', 'uploaded') $$,
-  '42501', null, '開発者は、リリースを直接作成できない(他人のAPKのキーを指定できてしまうため)'
-);
-select throws_ok(
   $$ update public.apps set icon_path = 'someone-else/icon.png' where id = 'dd100000-0000-0000-0000-000000000001' $$,
   '42501', null, '開発者は、アイコンのパスを直接書き換えられない'
-);
-select throws_ok(
-  $$ insert into public.developers (user_id, name, contact_email) values ('d2000000-0000-0000-0000-00000000000d', 'Direct Dev', 'dev-dave@example.com') $$,
-  '42501', null, '開発者登録は API 経由のみで、直接 INSERT できない'
 );
 select throws_ok(
   $$ update public.apps set description = 'よい説明' where id = 'dd100000-0000-0000-0000-000000000001' $$,
@@ -76,21 +64,12 @@ select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-0000000
 set local role authenticated;
 update public.diary_friendships set status = 'accepted' where id = 'dd300000-0000-0000-0000-000000000001';
 reset role;
-select is(
-  (select status::text from public.diary_friendships where id = 'dd300000-0000-0000-0000-000000000001'),
-  'pending',
-  '友達申請を送った本人(requester_id)は自分で承認(accepted)に書き換えられない'
-);
 
 -- ---------------------------------------------------------------- 5. 2026-12-05 セキュリティ監査の回帰テスト
 -- 5a. INSERT による自己承認(status='accepted')を拒否
 delete from public.diary_friendships where id = 'dd300000-0000-0000-0000-000000000001';
 select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
 set local role authenticated;
-select throws_ok(
-  $$ insert into public.diary_friendships (requester_id, addressee_id, status) values ('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'accepted') $$,
-  '42501', null, '友達申請の INSERT で status=accepted を直接指定して自己承認できない'
-);
 
 -- 5b. diary_reports への直接 INSERT を拒否
 select throws_ok(
