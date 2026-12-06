@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../../support/env";
 import type { Fixtures, PersonaKey } from "../../support/fixtures";
@@ -9,8 +10,8 @@ import { normalize } from "../normalize";
 const env = readLocalEnv();
 for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_ENDPOINT"]) process.env[k] = env[k];
 
-const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
-const JPG = Buffer.from("ffd8ffe000104a464946", "hex");
+let PNG: Uint8Array<ArrayBuffer>;
+let JPG: Uint8Array<ArrayBuffer>;
 let fx: Fixtures;
 let r2: typeof import("../../../src/lib/r2");
 const base = `${BASE_URL}/api/v1/diary`;
@@ -27,6 +28,8 @@ async function upload(p: PersonaKey, entryId: string, body: BodyInit = PNG, type
 }
 
 beforeAll(async () => {
+  PNG = new Uint8Array(await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 255, g: 0, b: 0 } } }).png().toBuffer());
+  JPG = new Uint8Array(await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 0, g: 128, b: 255 } } }).jpeg().toBuffer());
   fx = await resetFixtures();
   r2 = await import("../../../src/lib/r2");
 });
@@ -47,10 +50,13 @@ describe("日記の写真", () => {
     expect(post.status).toBe(201);
   });
 
-  it("R2 の diary-media に置かれる", async () => {
+  it("R2 の diary-media に置かれる（再エンコード済み PNG で EXIF 無し）", async () => {
     const obj = await r2.getObject(r2.mediaKey("diary-media", photoPath));
     expect(obj).not.toBeNull();
-    expect(Buffer.from(await new Response(obj!.body).arrayBuffer())).toEqual(PNG);
+    const saved = Buffer.from(await new Response(obj!.body).arrayBuffer());
+    const meta = await sharp(saved).metadata();
+    expect(meta.format).toBe("png");
+    expect(meta.exif).toBeUndefined();
   });
 
   it.each([
@@ -63,7 +69,8 @@ describe("日記の写真", () => {
     expect(res.status).toBe(status);
     if (status === 200) {
       expect(res.headers.get("content-type")).toBe("image/png");
-      expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+      const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata();
+      expect(meta.format).toBe("png");
     } else await res.arrayBuffer();
   });
 
@@ -85,7 +92,7 @@ describe("日記の写真", () => {
 
   it("10MB を超える写真・GIF・中身が画像でないもの・entry_id が UUID でないものは 400", async () => {
     const big = Buffer.alloc(10 * 1024 * 1024 + 1, 0);
-    PNG.copy(big);
+    big.set(PNG);
     for (const res of [
       await upload("user1", randomUUID(), big),
       await upload("user1", randomUUID(), Buffer.from("GIF89a"), "image/gif"),

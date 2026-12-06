@@ -12,7 +12,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
     if (!isUuid(id)) return jsonError("友達申請が見つかりません", 404);
-    const result = await withDb((trx) => trx.updateTable("diary_friendships").set({ status: parsed.data.status }).where("id", "=", id).where("addressee_id", "=", user.id).executeTakeFirst());
+    const result = await withDb((trx) =>
+      trx
+        .updateTable("diary_friendships")
+        .set({ status: parsed.data.status, responded_at: new Date().toISOString() })
+        .where("id", "=", id)
+        .where("addressee_id", "=", user.id)
+        .where("status", "=", "pending")
+        .executeTakeFirst(),
+    );
     if (!Number(result?.numUpdatedRows ?? 0)) return jsonError("友達申請が見つかりません", 404);
     return noContent();
   });

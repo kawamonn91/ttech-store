@@ -36,12 +36,13 @@ describe("管理者の審査", () => {
     expect((await api(`/api/admin/apps/${fx.apps.dev2.id}/status`, { method: "POST", persona: "admin", body: { status: "published" } })).status).toBe(409);
   });
 
-  it("アプリの停止は監査ログに残る(リリースの公開・却下は、今は残らない)", async () => {
+  it("アプリの停止とリリースの公開・取り下げが監査ログに残る", async () => {
     const r = await api("/api/admin/audit", { persona: "admin" });
     expect(r.status).toBe(200);
     const actions = (r.json.items as { action: string }[]).map((x) => x.action);
     expect(actions).toContain("app.suspended");
-    expect(actions.some((x) => x.startsWith("release."))).toBe(false);
+    expect(actions).toContain("release.publish");
+    expect(actions).toContain("release.unpublish");
   });
 
   it("管理者はアイコン・スクリーンショットを上げられ(開発者と同じ検査を通して R2 に置く)、スクリーンショットを外せる", async () => {

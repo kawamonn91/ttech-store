@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../../support/env";
 import { api, credential, fixtures, localAuthDriver, resetFixtures } from "../../support/http";
@@ -53,11 +54,12 @@ describe("日記の写真(R2)", () => {
     await resetFixtures();
     const r2 = await import("../../../src/lib/r2");
     const entryId = randomUUID();
+    const png = new Uint8Array(await sharp({ create: { width: 2, height: 2, channels: 3, background: { r: 10, g: 120, b: 200 } } }).png().toBuffer());
     const up = await api(`/api/v1/diary/photos?entry_id=${entryId}`, {
       method: "POST",
       persona: "user1",
       headers: { "Content-Type": "image/png" },
-      body: new Uint8Array(Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")),
+      body: png,
     });
     expect(up.status).toBe(201);
     const path = (up.json as { path: string }).path;

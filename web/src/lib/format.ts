@@ -18,3 +18,23 @@ export function formatBytes(bytes: number): string {
 export function shortPermission(name: string): string {
   return name.replace(/^android\.permission\./, "");
 }
+
+const SDK_TO_ANDROID: Record<number, string> = {
+  26: "8.0",
+  27: "8.1",
+  28: "9",
+  29: "10",
+  30: "11",
+  31: "12",
+  32: "12L",
+  33: "13",
+  34: "14",
+  35: "15",
+  36: "16",
+};
+
+/** Android の API レベル (minSdk) を利用者向けの OS バージョン表記へ変換する */
+export function formatAndroidVersion(minSdk: number | null | undefined, fallback = "8.0"): string {
+  if (minSdk == null) return fallback;
+  return SDK_TO_ANDROID[minSdk] ?? `(API ${minSdk})`;
+}

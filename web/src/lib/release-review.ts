@@ -26,6 +26,7 @@ interface AppRow {
   package_name: string;
   signing_cert_sha256: string | null;
   developer: DeveloperRow | null;
+  developer_profile?: { banned_at: string | null } | null;
 }
 
 /** 通知は本来の処理(審査結果の反映)を止めない。送れなかったら記録だけ残す */
@@ -68,6 +69,12 @@ export async function reviewScannedRelease(releaseId: string, result: ScanResult
                   .select(["developers.name", "developers.contact_email", "developers.review_mode", "developers.status"])
                   .whereRef("developers.user_id", "=", "apps.developer_id"),
               ).as("developer"),
+              jsonObjectFrom(
+                eb2
+                  .selectFrom("profiles")
+                  .select(["profiles.banned_at"])
+                  .whereRef("profiles.id", "=", "apps.developer_id"),
+              ).as("developer_profile"),
             ])
             .whereRef("apps.id", "=", "app_releases.app_id"),
         ).as("app"),
@@ -82,8 +89,9 @@ export async function reviewScannedRelease(releaseId: string, result: ScanResult
     if (!app) return { kind: "not_found" } as const;
     const developer = app.developer ?? null;
 
-    // 自動で公開してよいのは、審査方式が auto の、承認済みの開発者の、停止されていないアプリだけ
-    const mode: ReviewMode = developer?.review_mode === "auto" && developer.status === "approved" && app.status !== "suspended" ? "auto" : "manual";
+    // 自動で公開してよいのは、審査方式が auto の、承認済みかつ BAN されていない開発者の、停止されていないアプリだけ
+    const banned = Boolean(app.developer_profile?.banned_at);
+    const mode: ReviewMode = !banned && developer?.review_mode === "auto" && developer.status === "approved" && app.status !== "suspended" ? "auto" : "manual";
 
     const latest = await trx
       .selectFrom("app_releases")

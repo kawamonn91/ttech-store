@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { env } from "@/lib/env";
 import { ERR, checkChallenge, factorsOf, readBody, sessionFromRequest, sessionJson, str } from "@/lib/gotrue-compat";
 import { internalError } from "@/lib/http";
 import { confirmEnrollment, markSessionAal2, verifyCode } from "@/lib/mfa";
-import { TOTP_LIMIT, isLimited, recordFailure } from "@/lib/rate-limit";
+import { TOTP_IP_LIMIT, TOTP_LIMIT, clientIp, isLimited, recordFailure } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!factor) return ERR.factorNotFound();
 
     const key = `totp:${s.userId}`;
-    if (isLimited(key, TOTP_LIMIT)) return ERR.rateLimited();
+    const ipKey = `totp:ip:${clientIp(request)}`;
+    if (isLimited(key, TOTP_LIMIT) || (env.authRateLimit() && isLimited(ipKey, TOTP_IP_LIMIT))) return ERR.rateLimited();
     const body = await readBody(request);
     const challengeId = str(body.challenge_id);
     const code = str(body.code);
@@ -31,10 +33,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const ok = factor.status === "verified" ? await verifyCode(s.userId, code) : await confirmEnrollment(s.userId, code);
     if (!ok) {
       recordFailure(key, TOTP_LIMIT);
+      if (env.authRateLimit()) recordFailure(ipKey, TOTP_IP_LIMIT);
       return ERR.mfaFailed();
     }
     await markSessionAal2(s.sessionId);
-    return NextResponse.json(await sessionJson({ ...s, aal: "aal2" }));
+    return NextResponse.json(await sessionJson({ ...s, aal: "aal2" }), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return internalError(e);
   }

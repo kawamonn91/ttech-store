@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { AppIcon } from "@/components/AppCard";
 import { getAppBySlug } from "@/lib/catalog";
-import { formatBytes, formatCount, shortPermission } from "@/lib/format";
+import { formatAndroidVersion, formatBytes, formatCount, shortPermission } from "@/lib/format";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { keepNumbers } from "@/lib/keep-numbers";
 
@@ -18,10 +18,6 @@ export async function generateMetadata({ params }: PageProps<"/apps/[slug]">): P
   const app = await getApp(slug);
   return app ? { title: app.name, description: app.shortDesc } : { title: "アプリが見つかりません" };
 }
-
-const SDK_TO_ANDROID: Record<number, string> = {
-  26: "8.0", 27: "8.1", 28: "9", 29: "10", 30: "11", 31: "12", 32: "12L", 33: "13", 34: "14", 35: "15", 36: "16",
-};
 
 export default async function AppPage({ params }: PageProps<"/apps/[slug]">) {
   const { slug } = await params;
@@ -97,7 +93,7 @@ export default async function AppPage({ params }: PageProps<"/apps/[slug]">) {
             {latest.minSdk != null && (
               <>
                 <dt className="text-muted">必要なOS</dt>
-                <dd>Android {SDK_TO_ANDROID[latest.minSdk] ?? `(API ${latest.minSdk})`} 以上</dd>
+                <dd>Android {formatAndroidVersion(latest.minSdk)} 以上</dd>
               </>
             )}
             {latest.permissions.length > 0 && (

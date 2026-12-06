@@ -52,8 +52,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const result = await withDb(async (trx) => {
       const app = await loadOwnApp(trx, id, user.id);
       if (!app) return { error: "アプリが見つかりません", status: 404 };
+      if (app.status === "suspended") return "suspended" as const;
       return removeScreenshot(trx, app, body.data.path);
     });
+    if (result === "suspended") return appSuspendedResponse();
     if ("error" in result) return jsonError(result.error, result.status);
     return jsonOk({ ok: true });
   } catch (e) {

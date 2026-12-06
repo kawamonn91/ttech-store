@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { withDb } from "@/lib/db";
+import { env } from "@/lib/env";
 import { ERR, apiErrorCode, gotrueError, hashNonce, readBody, sessionResponseForToken, str, tokenFromHeaders } from "@/lib/gotrue-compat";
 import { internalError } from "@/lib/http";
-import { PASSWORD_LIMIT, isLimited, recordFailure } from "@/lib/rate-limit";
+import { PASSWORD_IP_LIMIT, PASSWORD_LIMIT, clientIp, isLimited, recordFailure } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +21,13 @@ async function bannedByEmail(email: string): Promise<boolean> {
   return Boolean(row?.banned_at);
 }
 
-async function passwordGrant(body: Record<string, unknown>): Promise<NextResponse> {
+async function passwordGrant(body: Record<string, unknown>, ip: string): Promise<NextResponse> {
   const email = str(body.email);
   const password = str(body.password);
   if (!email || !password) return ERR.validation("メールアドレスとパスワードを入力してください");
   const key = `pw:${email.toLowerCase()}`;
-  if (isLimited(key, PASSWORD_LIMIT)) return ERR.rateLimited();
+  const ipKey = `pw:ip:${ip}`;
+  if (isLimited(key, PASSWORD_LIMIT) || (env.authRateLimit() && isLimited(ipKey, PASSWORD_IP_LIMIT))) return ERR.rateLimited();
   try {
     const { headers, response } = await auth().api.signInEmail({ body: { email, password }, returnHeaders: true });
     const token = tokenFromHeaders(headers) ?? response.token;
@@ -35,6 +37,7 @@ async function passwordGrant(body: Record<string, unknown>): Promise<NextRespons
     const code = apiErrorCode(e);
     if (code === "INVALID_EMAIL_OR_PASSWORD" || code === "INVALID_EMAIL" || code === "INVALID_PASSWORD") {
       recordFailure(key, PASSWORD_LIMIT);
+      if (env.authRateLimit()) recordFailure(ipKey, PASSWORD_IP_LIMIT);
       return ERR.invalidCredentials();
     }
     if (code === "EMAIL_NOT_VERIFIED") return ERR.emailNotConfirmed();
@@ -76,7 +79,7 @@ export async function POST(request: Request) {
   const grant = new URL(request.url).searchParams.get("grant_type");
   const body = await readBody(request);
   try {
-    if (grant === "password") return await passwordGrant(body);
+    if (grant === "password") return await passwordGrant(body, clientIp(request));
     if (grant === "id_token") return await idTokenGrant(body);
     if (grant === "refresh_token") return await refreshGrant(body);
     return gotrueError(400, "unsupported_grant_type", "grant_type が正しくありません");
