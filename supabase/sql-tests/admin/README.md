@@ -1,5 +1,7 @@
 # 管理機能 (20260925000000_admin.sql) の検証
 
+> 2026-12(フェーズ5)に、メール通知の DB 側(トリガー・`private.notify_admin`・`private.notify_settings`)は `20261207000000_drop_notify_triggers.sql` で外した。この手順は `20260925000000_admin.sql` までを入れるので、10_tests.sql の「5. メール通知」は外す前の動きの記録として残している。
+
 使い捨てのPostgreSQLで、BAN・管理者専用アプリ・管理者向けユーザー一覧・監査ログ・メール通知のDB側を検証する。
 SupabaseのCLIが無くても、Dockerだけで実行できる。auth / storage / pg_net は最小の代用品
 (`../diary-safety/00_stubs.sql` と `01_net_stub.sql`)。

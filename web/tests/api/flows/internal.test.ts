@@ -30,7 +30,8 @@ describe("内部 API", () => {
   it("運営への通知: 共有シークレットが違えば 401", async () => {
     const body = { kind: "diary_report", id: fixtures().reports.diaryReportId };
     expect((await api("/api/internal/notify", { method: "POST", body, headers: { "x-notify-secret": "wrong" } })).status).toBe(401);
-    // メールの鍵(RESEND_API_KEY)が無いので、正しいシークレットでも送れずに 503
-    expect((await api("/api/internal/notify", { method: "POST", body, headers: { "x-notify-secret": env.NOTIFY_WEBHOOK_SECRET } })).status).toBe(503);
+    // 正しいシークレットなら 200(テストの Web はメールを送らず、MAIL_SINK_FILE に貯める)。
+    // この口はフェーズ6 まで、本番の DB の古いトリガーから呼ばれる可能性があるので残している
+    expect((await api("/api/internal/notify", { method: "POST", body, headers: { "x-notify-secret": env.NOTIFY_WEBHOOK_SECRET } })).status).toBe(200);
   });
 });

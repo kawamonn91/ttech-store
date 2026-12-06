@@ -44,14 +44,7 @@
    **Resend のアカウントに登録したメールアドレス宛にだけ**届く(運営自身宛の通知なので、それで足りる)。
 3. **本番サーバーの環境変数**([setup.md](setup.md) の 4): `RESEND_API_KEY`、`ADMIN_NOTIFY_EMAIL`(通知の宛先)、`NOTIFY_WEBHOOK_SECRET`
    (ランダムな長い文字列)。独自ドメインを認証したら `MAIL_FROM` も設定する。変えたら `pm2 restart ttech-store-web` で読み込ませる。
-4. **DBに通知先を登録**: SQL Editor で次を実行する(`secret` は Web の `NOTIFY_WEBHOOK_SECRET` と同じ値)。
-   ```sql
-   insert into private.notify_settings (key, value) values
-     ('url', 'https://store.kawamonn.com/api/internal/notify'),
-     ('secret', '<NOTIFY_WEBHOOK_SECRET と同じ値>')
-   on conflict (key) do update set value = excluded.value;
-   ```
-   未設定のあいだは通知が送られないだけで、報告の登録は普通にできる。通知が失敗しても報告は止まらない(警告だけ出る)。
+4. (2026-12 のフェーズ5 から不要)通知は、書き込んだ Web の処理が直接送る。DB に通知先を登録していた `private.notify_settings` とトリガーは、`20261207000000_drop_notify_triggers.sql` で外した。
 5. Web をデプロイする。
 
 ## 通知が届く出来事
@@ -66,8 +59,7 @@
 
 開発者の登録・APKの自動審査については [developer-platform.md](developer-platform.md) を参照。
 
-メールは**テキストのみ**(利用者が書いた内容を含むため、HTMLとして解釈させない)。DBから届くのは種類とIDだけで、
-本文はサーバーがDBから読み直してメールにする。
+メールは**テキストのみ**(利用者が書いた内容を含むため、HTMLとして解釈させない)。本文はサーバーがDBから読み直してメールにする。
 
 ## 管理アプリの公開
 

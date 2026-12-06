@@ -112,31 +112,24 @@ select is((select count(*) from public.admin_list_users('%')), (select count(*) 
 insert into public.admin_audit_log (admin_id, action, target_type, target_id) values ('e1000000-0000-0000-0000-00000000000e', 'user.ban', 'user', 'x');
 select is((select count(*) from public.admin_audit_log), 1::bigint, 'service_role は監査ログを書ける');
 
--- ---------------------------------------------------------------- 4. 通知トリガー
-reset role;
--- 通知先を設定した状態で報告しても、報告の登録は成功する(通知は非同期で、失敗しても登録を止めない)
-insert into private.notify_settings (key, value) values ('url', 'http://127.0.0.1:9/api/internal/notify'), ('secret', 'test-secret')
-  on conflict (key) do update set value = excluded.value;
+-- ---------------------------------------------------------------- 4. 通知(フェーズ5 で Web の処理に移した)
+-- 報告は登録でき、DB からの通知のトリガー・関数・設定の表はもう無い(通知は Web の notifyAdmin が送る)
 select set_config('request.jwt.claims', '{"sub":"b1000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
 set local role authenticated;
 select lives_ok(
-  $$ select public.diary_report_entry('11100000-0000-0000-0000-000000000001', 'spam', '通知トリガーのテスト') $$,
-  '通知先が設定されていても、報告は登録できる'
+  $$ select public.diary_report_entry('11100000-0000-0000-0000-000000000001', 'spam', '通知のテスト') $$,
+  '報告は登録できる'
 );
-select throws_ok($$ select * from private.notify_settings $$, '42501', null, 'authenticated は通知設定(シークレット)を読めない');
-
-reset role;
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
-set local role anon;
-select throws_ok($$ select * from private.notify_settings $$, '42501', null, 'anon も通知設定を読めない');
 
 reset role;
 select is((select count(*) from public.diary_reports where entry_id = '11100000-0000-0000-0000-000000000001'), 1::bigint, '報告が保存されている');
 select is(
   (select count(*) from pg_trigger where tgname in ('diary_reports_notify', 'review_reports_notify', 'developers_notify') and not tgisinternal),
-  3::bigint,
-  '報告・レビュー通報・開発者申請に通知トリガーが付いている'
+  0::bigint,
+  '通知のトリガーはもう無い'
 );
+select is(to_regclass('private.notify_settings'), null, '通知先の設定の表はもう無い');
+select is(to_regprocedure('private.notify_admin(text, text)'), null, 'pg_net で Web を呼ぶ関数はもう無い');
 
 select * from finish();
 rollback;
