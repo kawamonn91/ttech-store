@@ -32,11 +32,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - name: Build (型チェック込み。ページは実行時にDBへ繋ぐのでダミーの環境変数で足りる)
+      - name: Build (型チェック込み。ページは実行時に DB へつなぐので、環境変数は要らない)
         run: npm run build
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy
 
   worker:
     name: APK scan worker (parser tests)
@@ -129,33 +126,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
-        with:
-          version: latest
-      # マイグレーションが素のDBに適用できること(=スキーマの構文・依存関係が正しいこと)もここで確かめられる
-      - name: Start local Supabase
-        run: supabase start -x edge-runtime,imgproxy,logflare,vector,studio,mailpit,realtime,supavisor
-      - name: Run pgTAP tests
-        run: supabase test db
-      - name: Stop
-        if: always()
-        run: supabase stop --no-backup
-
-  web-api:
-    name: Web API tests (local Supabase)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
-        with:
-          version: latest
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Start local Supabase
-        run: supabase start -x edge-runtime,imgproxy,logflare,vector,studio,mailpit,realtime,supavisor
+      # 素の PostgreSQL 15(db/compose.yml)。マイグレーションが空の DB に適用できることもここで確かめられる
+      - name: Start DB
+        run: docker compose -f db/compose.yml up -d --build --wait
+      - name: Run pgTAP tests
+        working-directory: web
+        run: |
+          npm ci
+          node scripts/write-local-env.mjs
+          npm run test:db
+      - name: Stop
+        if: always()
+        run: docker compose -f db/compose.yml down -v
+
+  web-api:
+    name: Web API tests (local PostgreSQL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Start DB
+        run: docker compose -f db/compose.yml up -d --build --wait
       # 権限の表・応答の形・業務の流れ・日記のシナリオ(docs/supabase-removal/phaseT-tests.md)
       - name: API tests
         working-directory: web
@@ -171,7 +171,7 @@ jobs:
           path: web/tests/.server.log
       - name: Stop
         if: always()
-        run: supabase stop --no-backup
+        run: docker compose -f db/compose.yml down -v
 
   # main の保護で必須にしているのはこのジョブだけ。needs のどれかが失敗すると、if が無いジョブは
   # 「skipped」になる。GitHub は skipped の必須チェックを成功として扱いマージを止めないので、
