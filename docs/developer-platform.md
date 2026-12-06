@@ -119,9 +119,8 @@ ANDROID_HOME=<Android SDK> node workers/scan/facts-cli.mjs app-release.apk
 
 ## 初回セットアップ(一度だけ)
 
-1. **DBのマイグレーションを適用する**: `supabase/migrations/20260926000000_developer_platform.sql`
-   (Supabase の SQL エディタに貼って実行)。運営の開発者は自動で `manual` になる。
-   - 検証: `supabase test db`(CI)/ Docker だけで確かめる場合は `supabase/sql-tests/developer-platform/README.md`。
+1. **DB**: 今は `db/migrations/` の baseline に入っている(手順は [db-migration.md](db-migration.md))。運営の開発者は自動で `manual` になる。
+   - 検証: `cd web && npm run test:db`(pgTAP。要 Docker)。
 2. **GitHub の検査ワークフロー**: `scan-release.yml` は既存のもの(変更は、ツールの存在確認の手順の追加のみ)。
    実行環境に `dexdump`(Android SDK の build-tools)があることを確認する。無いと、コードを解析できず、すべて要確認になる(安全側に倒れる)。
    Web の環境変数 `GITHUB_DISPATCH_TOKEN` / `GITHUB_REPO`、GitHub の Secrets `SCAN_WEBHOOK_SECRET` は、管理コンソールからのアップロードで使っているものと同じ。
@@ -135,7 +134,7 @@ ANDROID_HOME=<Android SDK> node workers/scan/facts-cli.mjs app-release.apk
 |---|---|
 | ワーカー(ZIP・マニフェスト・DEX・署名) | `node --test "workers/scan/*.test.mjs"` |
 | Web(ルール・判定・自動公開・開発者API・画像・R2) | `cd web && npm test` |
-| DB(RLS・列権限・制約) | `supabase test db` / `supabase/sql-tests/developer-platform` |
+| DB(RLS・列権限・制約) | `cd web && npm run test:db` |
 
 ## 今後(未実装)
 

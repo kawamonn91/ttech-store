@@ -169,7 +169,7 @@ flowchart LR
 | 7 | [phase7](supabase-removal/phase7-drop-rls.md) | 中 | 中(守りが1重になる) | RLS を切ったテストの DB で全テストが合格 |
 
 > [!WARNING]
-> - 公開リポジトリなので、**権限(RLS・認可)に関わる変更は、本番に適用して確かめてから push する**([supabase-migration.md](supabase-migration.md) の原則と同じ)。
+> - 公開リポジトリなので、**権限(RLS・認可)に関わる変更は、本番に適用して確かめてから push する**([db-migration.md](db-migration.md) の原則と同じ)。
 > - フェーズ4でユーザーIDが変わると、全テーブルの持ち主の情報が壊れます。移行の前後で、ユーザー数と各テーブルの `user_id` の参照がすべて残っていることを数で確かめてください。
 > - 各フェーズの前に DB とファイル置き場のバックアップを取り、戻し方を確認しておくこと。
 

@@ -1,19 +1,20 @@
 # セットアップ手順
 
 外部サービスのアカウント作業(★)はご自身で行う必要があります。得られた値は `web/.env.local`(ローカル)と、本番サーバーの環境変数ファイル(リポジトリの外。4 を参照)に設定します。
-**`SUPABASE_SERVICE_ROLE_KEY` / `R2_SECRET_ACCESS_KEY` / `SCAN_WEBHOOK_SECRET` は秘密情報です。チャットやリポジトリに貼らないでください。**
+**`DATABASE_URL` などの接続文字列・`BETTER_AUTH_SECRET`・`MFA_ENCRYPTION_KEY`・`R2_SECRET_ACCESS_KEY`・`SCAN_WEBHOOK_SECRET` は秘密情報です。チャットやリポジトリに貼らないでください。**
 
-## 1. Supabase ★
+## 1. PostgreSQL
 
-1. https://supabase.com で新規プロジェクトを作成(リージョン: Tokyo)。
-2. SQL Editor で `supabase/migrations/` の SQL を、ファイル名の順(日付の古い順)にすべて実行 → 続けて `supabase/seed.sql` を実行。
-3. Project Settings > API から `URL` / `anon key` / `service_role key` を控える。
-4. Authentication > Providers で Email を有効化(管理コンソールのログインに使う)。Google ログインを使うなら Google も有効化する。
-5. 自分のアカウントを管理者にする: Authentication > Users でユーザーを作成し、SQL Editor で
+DB は素の PostgreSQL 15(Docker のコンテナ)。手元と CI は `db/compose.yml`(`cd web && npm run stack:start` で起動して作り直す)。本番も同じ考え方で、サーバーの中だけで待ち受ける。
+
+1. 本番用の compose を作る(`web/scripts/ops/remote/new-db-up.sh` と同じ形): イメージ `postgres:15`、待ち受けは `127.0.0.1:54330` だけ、データは名前付きボリューム、`POSTGRES_PASSWORD` は権限 600 のファイルから読む。
+2. 次の順に流す: `db/bootstrap.sql`(ロール `anon`・`authenticated`・`service_role`・`ttech_web`・`ttech_auth` と `auth.uid()` など)→ `db/migrations/` の SQL を名前の順に(`web/scripts/db-migrate.mjs` が、`ops.applied_migrations` に無いものだけを流して記録する)→ `db/seed.sql`。
+3. ロール `ttech_web`(Web が使う)と `ttech_auth`(ログインの Better Auth が使う)にパスワードを設定する(`alter role ... password '...'`)。接続文字列 `DATABASE_URL`・`AUTH_DATABASE_URL` はこのロールで作る。
+4. 自分のアカウントを管理者にする: ストアのアプリか Web でアカウントを登録してから
    ```sql
    update public.profiles set role = 'admin' where id = '<そのユーザーのUUID>';
    ```
-6. 無料プロジェクトは1週間アクセスが無いと一時停止する。定期的に開くか、`/api/v1/home` を定期実行する(GitHub Actions の cron 等)。
+5. 以後のマイグレーションの手順は [db-migration.md](db-migration.md)。
 
 ## 2. Cloudflare R2 ★
 
@@ -52,8 +53,8 @@ Web は SSR/API が必要なので static export ではなく `next start` で�
    git clone --filter=blob:none --sparse https://github.com/kawamonn91/ttech-store.git
    cd ttech-store && git sparse-checkout set web
    ```
-2. `.env.example` の環境変数をすべて入れたファイルを**リポジトリの外**(例: `~/.config/ttech-store/env`、権限 600)に作り、
-   `web/.env.production.local` からシンボリックリンクで参照する(`.env*` は .gitignore 済み)。
+2. `web/.env.example` の環境変数をすべて入れたファイルを**リポジトリの外**(例: `~/.config/ttech-store/env`、権限 600)に作り、
+   `web/.env` からシンボリックリンクで参照する(`.env*` は .gitignore 済み)。DB・ログイン(Better Auth・Google)・R2・メール(Resend)などの値が要る。
    `NEXT_PUBLIC_*` はビルド時に埋め込まれるので、変えたらビルドし直す。
 3. ビルドして PM2 で常駐させる。待ち受けは `127.0.0.1` だけにして、外からは Tunnel 経由でしか届かないようにする:
    ```bash

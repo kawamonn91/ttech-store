@@ -8,7 +8,7 @@ web/            Next.js (App Router) — 公開サイト・管理コンソール
                   web/public/policies/ … ストア掲載アプリのプライバシーポリシー
 store-app/      Kotlin + Jetpack Compose — ストアアプリ(com.kawamonn.store)
 native-apps/    ストアで配布するアプリのソース(Kotlin)。各フォルダが1アプリ
-supabase/       DBマイグレーション(スキーマ + RLS)とseed
+db/             DB(PostgreSQL)のマイグレーション・seed・pgTAP・手元の DB のコンテナ
 workers/scan/   APK検査(署名・パッケージ情報・ウイルススキャン)。GitHub Actionsから実行
 tools/          モックAPIなどの開発用ツール
 docs/           セットアップ手順・API仕様
@@ -68,7 +68,7 @@ cd store-app && ./gradlew testDebugUnitTest assembleDebug
 | Web(署名検証・検査結果の判定・DL発行・R2署名URL・DTO変換・各APIルート) | Vitest(モック使用) | `cd web && npm test` |
 | ストアアプリ(ハッシュ/署名の検証ロジック・APIクライアント・再開ダウンロード・更新判定) | JUnit + MockWebServer | `cd store-app && ./gradlew testDebugUnitTest` |
 | APK検査ワーカー(apksigner / aapt2 出力のパーサー) | node:test | `node --test "workers/scan/*.test.mjs"` |
-| DB(RLS・列権限・署名鍵固定トリガー・DL重複除外・評価集計) | pgTAP | `supabase test db`(要 Docker) |
+| DB(RLS・列権限・署名鍵固定トリガー・DL重複除外・評価集計) | pgTAP | `cd web && npm run test:db`(要 Docker) |
 
 CI(`.github/workflows/ci.yml`)は push / PR ごとに上の4つ+ Web の lint・build(型チェック込み)+ Android の assembleDebug を実行する。
 ストアアプリのインストール処理そのもの(PackageInstaller)は、`tools/mock-api/server.mjs` のモックAPIとエミュレータで手動確認する:
@@ -81,7 +81,7 @@ node tools/mock-api/server.mjs <任意のAPK>     # good / tampered(ハッシュ
 ## 方針メモ
 
 - **DB マイグレーションの運用規則**:
-  セキュリティや RLS 強化を含むマイグレーション（`supabase/migrations/`）は、**必ず本番 Supabase に適用完了してからコードを push・デプロイする**。手動反映手順と検証クエリは [docs/supabase-migration.md](docs/supabase-migration.md) を参照。
+  セキュリティや RLS 強化を含むマイグレーション（`db/migrations/`）は、**必ず本番の DB に適用完了してからコードを push・デプロイする**。手順と検証クエリは [docs/db-migration.md](docs/db-migration.md) を参照。
 - 課金は未実装。`apps.price_yen` は将来用(常に0)。導入時は Stripe + `entitlements` + ダウンロード時の権限チェック(`web/src/lib/download.ts`)を想定。
   既存アプリの Google Play Billing は Play 配布でないと使えないため、ストア配布版には別方式が必要。
 - 本番の Web は自前のサーバーで `next start` を PM2 で常駐させ、Cloudflare Tunnel で `store.kawamonn.com` に公開している(2026-10 に Vercel から移行)。

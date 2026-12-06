@@ -3,13 +3,13 @@
 ## 全体像
 
 ```
-管理アプリ「T-tech 管理」(Android) ── Bearer ──▶ Web の /api/admin/*  ──(service_role)──▶ Supabase
-                                       ログインは Supabase Auth(メール+パスワード、2段階認証があればTOTP)
+管理アプリ「T-tech 管理」(Android) ── Bearer ──▶ Web の /api/admin/*  ──(service_role)──▶ PostgreSQL
+                                       ログインは Web の Better Auth(メール+パスワード、2段階認証があればTOTP)
 
-利用者が報告 ─▶ DBトリガー ─(pg_net)─▶ /api/internal/notify ─▶ Resend ─▶ 運営のメール
+利用者が報告 ─▶ Web の API ─▶ Resend ─▶ 運営のメール
 ```
 
-- 管理アプリは Supabase を直接触らない。**すべて Web の `/api/admin/*` 経由**で、サーバー側が毎回 `requireAdmin`
+- 管理アプリは DB を直接触らない。**すべて Web の `/api/admin/*` 経由**で、サーバー側が毎回 `requireAdmin`
   (role=admin、2段階認証を設定済みなら aal2)を確認する。管理者でなければ 401。
 - 管理者専用アプリ(`apps.admin_only`)は、公開カタログ(一覧・検索・更新確認・最新リリースのビュー)に出ず、
   ダウンロードAPIも管理者のトークンが無ければ「見つからない」と同じ応答を返す。
@@ -31,13 +31,13 @@
 
 1. `profiles.banned_at` を立てる → **restrictive RLSポリシー**で、今持っているトークンでも読み書きが即座に止まる
    (ひとこと日記・友達・ブロック・報告・レビュー・日記の写真)。BANされた人の投稿は、他の人からも見えなくなる。
-2. Supabase Auth の `ban_duration` を設定 → 新しいログイン・トークン更新ができなくなる。
+2. その人のログインのセッションを全部消す → 新しいログインもできなくなる(ログインのときに BAN を確かめて断る)。
 
 自分自身と、ほかの管理者はBANできない。アカウントの削除(利用者自身によるもの)は、BAN中でもできる。
 
 ## 初回セットアップ(一度だけ)
 
-1. **DBの更新**: Supabase の SQL Editor で `supabase/migrations/20260925000000_admin.sql` を実行する。
+1. **DBの更新**: 今は `db/migrations/` の baseline に入っている(手順は [db-migration.md](db-migration.md))。
    (実行するまで、Web をデプロイしてはいけない。ダウンロードAPIが `apps.admin_only` 列を参照するため)
 2. **メールの準備**: [Resend](https://resend.com) のアカウントを作り、API キーを発行する。
    独自ドメインを認証していない間は、差出人が `onboarding@resend.dev` になり、
@@ -77,8 +77,7 @@ cd ../web && node scripts/publish-app.mjs \
 ## テスト
 
 - Web: `cd web && npx vitest run`(`moderation`・`admin-queries`・`notify`・`mail`・各APIルートのテスト)
-- DB(CI・本物のSupabase): `supabase/tests/database/02_admin.test.sql`(pgTAP。BAN・管理者専用アプリ・ユーザー一覧・通知トリガー)。`supabase test db` で実行
-- DB(手元・Docker): `supabase/sql-tests/README.md`(代用品を入れた使い捨てPostgresでの検証。pgTAPではないので `supabase/tests/` には置かない)
+- DB: `db/tests/02_admin.test.sql`(pgTAP。BAN・管理者専用アプリ・ユーザー一覧)。`cd web && npm run test:db` で実行(要 Docker)
 - Android: `cd native-apps && ./gradlew :ttech-admin:testDebugUnitTest`
 - 管理アプリのUI確認用に、実サーバーの代わりになる検証用サーバーを使った(本番には繋がない)。
-  デバッグビルドだけ、`./gradlew -PadminWebBase=http://10.0.2.2:8787 -PsupabaseUrl=http://10.0.2.2:8787 :ttech-admin:assembleDebug` で接続先を変えられる。
+  デバッグビルドだけ、`./gradlew -PadminWebBase=http://10.0.2.2:8787 :ttech-admin:assembleDebug` で接続先を変えられる。
