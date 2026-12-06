@@ -49,9 +49,7 @@ Invoke-ProdMigration C:\dev\appstore\db\migrations\<名前>.sql   # 適用済み
 -- 適用済みのマイグレーション
 select name, applied_at from ops.applied_migrations order by name desc limit 10;
 
--- RLS が有効になっているか
-select tablename, rowsecurity from pg_tables where schemaname = 'public';
-
--- ポリシーの一覧
-select tablename, policyname, roles, cmd, qual, with_check from pg_policies where schemaname = 'public';
+-- RLS とポリシーが残っていないか(フェーズ7 で RLS をやめた。権限は Web のコード src/lib/authz.ts で判定する。どちらも 0 になる)
+select count(*) filter (where rowsecurity) from pg_tables where schemaname = 'public';
+select count(*) from pg_policies where schemaname = 'public';
 ```

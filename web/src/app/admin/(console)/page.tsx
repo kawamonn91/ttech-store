@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { APP_STATUS_LABEL } from "@/lib/release-status";
 import { jsonArrayFrom } from "kysely/helpers/postgres";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 
 export default async function AdminHome() {
-  const apps = await asService((trx) =>
+  const apps = await withDb((trx) =>
     trx
       .selectFrom("apps")
       .select((eb) => [

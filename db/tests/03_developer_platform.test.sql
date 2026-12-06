@@ -1,11 +1,11 @@
 -- pgTAP: 開発者プラットフォーム(20260926000000_developer_platform.sql)の検証。
 --   * 開発者名が(大文字小文字を区別せず)重複できないこと
---   * 開発者が、アプリ・リリースを直接作れない(API経由のみ)こと
---   * アイコン/スクリーンショットのパスを、開発者が直接書き換えられないこと
---   * 掲載内容の長さの上限、review_mode が公開されないこと
+--   * 掲載内容の長さの上限
+--   * ブロックの関数(diary_block_user_as)が友達関係を消すこと
+--   (開発者が直接書き換えられないことなどの権限は、フェーズ7 から Web のコードが受け持つ。API の試験で確かめる)
 -- 実行: web で npm run test:db
 begin;
-select plan(12);
+select plan(7);
 
 -- ---------------------------------------------------------------- フィクスチャ
 insert into public.ba_user (id, name, email) values
@@ -31,83 +31,18 @@ select throws_ok(
   '23505', null, '開発者名は大文字小文字を区別せず重複できない'
 );
 
--- ---------------------------------------------------------------- 3. 開発者本人(authenticated)にできないこと
-select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-
-select throws_ok(
-  $$ update public.apps set icon_path = 'someone-else/icon.png' where id = 'dd100000-0000-0000-0000-000000000001' $$,
-  '42501', null, '開発者は、アイコンのパスを直接書き換えられない'
-);
-select throws_ok(
-  $$ update public.apps set description = 'よい説明' where id = 'dd100000-0000-0000-0000-000000000001' $$,
-  '42501', null, '開発者は、アプリの説明も直接は書き換えられない(API経由のみ)'
-);
-select throws_ok(
-  $$ select review_mode from public.developers $$,
-  '42501', null, 'review_mode は API から読めない(列権限)'
-);
-
--- ---------------------------------------------------------------- 4. DB制約・友達申請の自己承認防止
-reset role;
-select set_config('request.jwt.claims', null, true);
-
+-- ---------------------------------------------------------------- 3. DB の制約
 select throws_ok(
   $$ update public.apps set description = repeat('あ', 5000) where id = 'dd100000-0000-0000-0000-000000000001' $$,
   '23514', null, '説明が長すぎる更新は、DBが拒否する'
 );
 
-insert into public.diary_friendships (id, requester_id, addressee_id, status) values
-  ('dd300000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'pending');
-
-select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-update public.diary_friendships set status = 'accepted' where id = 'dd300000-0000-0000-0000-000000000001';
-reset role;
-
--- ---------------------------------------------------------------- 5. 2026-12-05 セキュリティ監査の回帰テスト
--- 5a. INSERT による自己承認(status='accepted')を拒否
-delete from public.diary_friendships where id = 'dd300000-0000-0000-0000-000000000001';
-select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-
--- 5b. diary_reports への直接 INSERT を拒否
-select throws_ok(
-  $$ insert into public.diary_reports (reporter_id, entry_id, reported_user_id, reason, entry_body) values ('d1000000-0000-0000-0000-00000000000d', gen_random_uuid(), 'd2000000-0000-0000-0000-00000000000d', 'spam', '偽装本文') $$,
-  '42501', null, 'diary_reports へは直接 INSERT できない(diary_report_entry RPC 経由のみ)'
-);
-
--- 5c. 管理者が非表示にしたレビューを本人が visible へ戻せない
-reset role;
-insert into public.reviews (id, app_id, user_id, rating, body, status) values
-  ('dd400000-0000-0000-0000-000000000001', 'dd100000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-00000000000d', 5, '元レビュー', 'hidden');
-select set_config('request.jwt.claims', '{"sub":"d1000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-select throws_ok(
-  $$ update public.reviews set status = 'visible' where id = 'dd400000-0000-0000-0000-000000000001' $$,
-  '42501', null, '一般ユーザーは reviews.status 列を更新して非表示レビューを再公開できない'
-);
-
--- 5d. diary_are_friends は当事者以外の関係を問い合わせても false を返す
-reset role;
-insert into public.ba_user (id, name, email) values
-  ('d3000000-0000-0000-0000-00000000000d', '', 'dev-eve@example.com');
+-- ---------------------------------------------------------------- 4. ブロック
 insert into public.diary_friendships (requester_id, addressee_id, status) values
   ('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d', 'accepted');
-select set_config('request.jwt.claims', '{"sub":"d3000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-select is(
-  public.diary_are_friends('d1000000-0000-0000-0000-00000000000d', 'd2000000-0000-0000-0000-00000000000d'),
-  false,
-  '第三者は diary_are_friends で他人同士のフレンド関係を探索できない'
-);
-
--- 5e. diary_find_by_friend_code はコード完全一致のみ返す
-select is(
-  (select count(*) from public.diary_find_by_friend_code('NOT-EXIST-CODE')),
-  0::bigint,
-  '存在しないフレンドコードでは 0 件を返す'
-);
+select public.diary_block_user_as('d2000000-0000-0000-0000-00000000000d', 'd1000000-0000-0000-0000-00000000000d');
+select is((select count(*) from public.diary_blocks where blocker_id = 'd2000000-0000-0000-0000-00000000000d'), 1::bigint, 'ブロックが記録される');
+select is((select count(*) from public.diary_friendships where 'd2000000-0000-0000-0000-00000000000d' in (requester_id, addressee_id)), 0::bigint, 'ブロックすると友達関係が消える');
 
 select * from finish();
 rollback;

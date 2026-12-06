@@ -1,6 +1,6 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { sanitizeQuery } from "./catalog";
-import { asService, clampPage, displayNames, sql, type Db } from "./db";
+import { withDb, clampPage, displayNames, sql, type Db } from "./db";
 import type { DB } from "./db/schema";
 import { ModerationError } from "./moderation";
 import type { Finding } from "./policy";
@@ -8,7 +8,7 @@ import { headObject, mediaKey, presignDownload } from "./r2";
 import { authUserInfo } from "./auth-users";
 
 /**
- * 管理アプリ向けの読み取り。サーバーの権限(asService)で読むので、
+ * 管理アプリ向けの読み取り。withDb で読む(判定は呼ぶ前の管理者の確認)ので、
  * 呼び出し側が requireAdmin を通っていること。返す形はそのまま管理アプリのJSONになる。
  */
 
@@ -29,7 +29,7 @@ export interface OverviewDto {
 }
 
 export async function getOverview(): Promise<OverviewDto> {
-  const n = (query: (trx: Db) => Promise<{ count: number | string } | undefined>) => asService(async (trx) => Number((await query(trx))?.count ?? 0));
+  const n = (query: (trx: Db) => Promise<{ count: number | string } | undefined>) => withDb(async (trx) => Number((await query(trx))?.count ?? 0));
   const all = sql<number>`count(*)`.as("count");
   const [total, new7d, banned, entries, diaryOpen, reviewOpen, devPending, relPending, published, dlTotal, dl7d] = await Promise.all([
     n((trx) => trx.selectFrom("profiles").select(all).executeTakeFirst()),
@@ -74,7 +74,7 @@ export interface UserRowDto {
 
 export async function listUsers(opts: { q?: string; bannedOnly?: boolean; limit?: number; offset?: number }): Promise<{ items: UserRowDto[]; total: number }> {
   const q = opts.q ? sanitizeQuery(opts.q) : null;
-  const rows = await asService(
+  const rows = await withDb(
     async (trx) =>
       (
         await sql<Record<string, unknown>>`select * from public.admin_list_users(p_q => ${q}, p_banned_only => ${Boolean(opts.bannedOnly)}, p_limit => ${opts.limit ?? 30}, p_offset => ${opts.offset ?? 0})`.execute(
@@ -103,24 +103,24 @@ export async function listUsers(opts: { q?: string; bannedOnly?: boolean; limit?
 
 export async function getUserDetail(id: string) {
   const [profile, authData] = await Promise.all([
-    asService((trx) => trx.selectFrom("profiles").select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"]).where("id", "=", id).executeTakeFirst()),
+    withDb((trx) => trx.selectFrom("profiles").select(["id", "display_name", "role", "banned_at", "ban_reason", "created_at"]).where("id", "=", id).executeTakeFirst()),
     authUserInfo(id),
   ]);
   if (!profile) throw new ModerationError("ユーザーが見つかりません", 404);
 
-  const count = (query: (trx: Db) => Promise<{ count: number | string }>) => asService(async (trx) => Number((await query(trx)).count));
+  const count = (query: (trx: Db) => Promise<{ count: number | string }>) => withDb(async (trx) => Number((await query(trx)).count));
   const countAll = { count: sql<number>`count(*)` };
   const [developer, diaryCount, reviewCount, reportsAgainstCount, reportsFiledCount, downloadCount, entries, reviews, reports] = await Promise.all([
-    asService((trx) => trx.selectFrom("developers").select(["status", "name", "contact_email", "website", "created_at"]).where("user_id", "=", id).executeTakeFirst()),
+    withDb((trx) => trx.selectFrom("developers").select(["status", "name", "contact_email", "website", "created_at"]).where("user_id", "=", id).executeTakeFirst()),
     count((trx) => trx.selectFrom("diary_entries").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
     count((trx) => trx.selectFrom("reviews").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
     count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reported_user_id", "=", id).executeTakeFirstOrThrow()),
     count((trx) => trx.selectFrom("diary_reports").select(countAll.count.as("count")).where("reporter_id", "=", id).executeTakeFirstOrThrow()),
     count((trx) => trx.selectFrom("downloads").select(countAll.count.as("count")).where("user_id", "=", id).executeTakeFirstOrThrow()),
-    asService((trx) =>
+    withDb((trx) =>
       trx.selectFrom("diary_entries").select(["id", "body", "visibility", "photo_path", "created_at"]).where("user_id", "=", id).orderBy("created_at", "desc").limit(10).execute(),
     ),
-    asService((trx) =>
+    withDb((trx) =>
       trx
         .selectFrom("reviews")
         .select((eb) => [
@@ -136,7 +136,7 @@ export async function getUserDetail(id: string) {
         .limit(10)
         .execute(),
     ),
-    asService((trx) =>
+    withDb((trx) =>
       trx
         .selectFrom("diary_reports")
         .select(["id", "reason", "detail", "status", "entry_body", "created_at"])
@@ -218,7 +218,7 @@ export interface ReportDto {
 export async function listReports(opts: { openOnly: boolean; limit?: number }): Promise<ReportDto[]> {
   const limit = opts.limit ?? 50;
 
-  return asService(async (trx) => {
+  return withDb(async (trx) => {
     let diaryQuery = trx
       .selectFrom("diary_reports")
       .select(["id", "reason", "detail", "status", "entry_id", "entry_body", "reporter_id", "reported_user_id", "created_at"])
@@ -326,7 +326,7 @@ export interface DiaryEntryDto {
 export async function listDiaryEntries(opts: { q?: string; userId?: string; limit?: number; offset?: number }): Promise<DiaryEntryDto[]> {
   const { limit, offset } = clampPage(opts);
   const q = opts.q ? sanitizeQuery(opts.q) : "";
-  const { rows, names } = await asService(async (trx) => {
+  const { rows, names } = await withDb(async (trx) => {
     let query = trx
       .selectFrom("diary_entries")
       .select(["id", "user_id", "body", "visibility", "photo_path", "created_at"])
@@ -362,7 +362,7 @@ export interface DeveloperDto {
 }
 
 export async function listDevelopers(status?: string): Promise<DeveloperDto[]> {
-  const data = await asService((trx) => {
+  const data = await withDb((trx) => {
     let query = trx.selectFrom("developers").select(["user_id", "name", "contact_email", "website", "status", "created_at"]).orderBy("created_at", "desc");
     if (status) query = query.where("status", "=", status as "pending" | "approved" | "suspended");
     return query.execute();
@@ -391,7 +391,7 @@ export interface AppRowDto {
 }
 
 export async function listAllApps(): Promise<AppRowDto[]> {
-  const { apps, releases } = await asService(async (trx) => {
+  const { apps, releases } = await withDb(async (trx) => {
     const apps = await trx
       .selectFrom("apps")
       .select(["id", "slug", "name", "package_name", "status", "admin_only", "download_count", "rating_avg", "rating_count"])
@@ -437,7 +437,7 @@ export interface AuditRowDto {
 }
 
 export async function listAudit(limit = 50): Promise<AuditRowDto[]> {
-  const { rows, names } = await asService(async (trx) => {
+  const { rows, names } = await withDb(async (trx) => {
     const rows = await trx
       .selectFrom("admin_audit_log")
       .select(["id", "admin_id", "action", "target_type", "target_id", "detail", "created_at"])
@@ -470,7 +470,7 @@ export interface PendingReleaseDto {
 
 /** 公開の承認待ち(scanned)・公開停止の承認待ち(approved)のリリース。新しい順 */
 export async function listPendingReleases(): Promise<PendingReleaseDto[]> {
-  const data = await asService((trx) =>
+  const data = await withDb((trx) =>
     trx
       .selectFrom("app_releases")
       .select((eb) => [
@@ -510,7 +510,7 @@ export interface PrivateAppDto {
 
 /** 管理者専用アプリ(admin_only)と、その最新の公開リリース */
 export async function listPrivateApps(): Promise<PrivateAppDto[]> {
-  const { apps, releases } = await asService(async (trx) => {
+  const { apps, releases } = await withDb(async (trx) => {
     const apps = await trx.selectFrom("apps").select(["id", "slug", "name", "package_name"]).where("admin_only", "=", true).where("status", "=", "published").execute();
     if (!apps.length) return { apps, releases: [] };
     const releases = await trx

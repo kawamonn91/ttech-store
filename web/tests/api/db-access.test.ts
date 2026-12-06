@@ -1,10 +1,9 @@
-import { Kysely, PostgresDialect } from "kysely";
+import type { Kysely } from "kysely";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../support/env";
 import { normalize } from "./normalize";
 import { resetFixtures } from "../support/http";
-import type { Fixtures } from "../support/fixtures";
 
 // Web の DB の入口(src/lib/db)を、ローカルの DB で確かめる。
 // 入口は DATABASE_URL(ロール ttech_web)でつなぐので、import の前に設定する。
@@ -13,10 +12,9 @@ process.env.DATABASE_URL = env.DATABASE_URL;
 
 type DbModule = typeof import("../../src/lib/db");
 let db: DbModule;
-let fx: Fixtures;
 
 beforeAll(async () => {
-  fx = await resetFixtures();
+  await resetFixtures();
   db = await import("../../src/lib/db");
 });
 
@@ -50,11 +48,11 @@ const TABLES: [string, string[]][] = [
   ["latest_releases", ["id"]],
 ];
 
-describe("DB の入口(asAnon・asUser・asService)", () => {
+describe("DB の入口(withDb)", () => {
   // 行の形(日時の書き方・数の型など)は、PostgREST の結果と同じだったときに記録したスナップショットと比べる(フェーズ6 で PostgREST を外した)
   describe.each(TABLES)("%s の行の形が PostgREST と同じ", (table, keys) => {
     it("全行が一致する", async () => {
-      const actual = await db.asService((trx) => {
+      const actual = await db.withDb((trx) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 表の名前を変数で渡すため
         let q = (trx as any).selectFrom(table).selectAll();
         for (const k of keys) q = q.orderBy(k);
@@ -64,30 +62,12 @@ describe("DB の入口(asAnon・asUser・asService)", () => {
     });
   });
 
-  it("設定がトランザクションの外に漏れない(接続が1本のプールで、ユーザーの直後に未ログイン)", async () => {
-    const holder = globalThis as unknown as { ttechDb?: Kysely<unknown> };
-    const previous = holder.ttechDb;
-    holder.ttechDb = new Kysely({
-      dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: env.DATABASE_URL, max: 1, options: "-c TimeZone=UTC" }) }),
-    });
-    try {
-      await db.asUser({ id: fx.personas.user1.id, aal: "aal1" }, async (trx) => {
-        const r = await db.sql<{ u: string }>`select current_user as u`.execute(trx);
-        expect(r.rows[0].u).toBe("authenticated");
-      });
-      const after = await db.asAnon(async (trx) => {
-        const r = await db.sql<{ claims: string; u: string }>`select current_setting('request.jwt.claims', true) as claims, current_user as u`.execute(trx);
-        return r.rows[0];
-      });
-      expect(JSON.parse(after.claims)).toEqual({ role: "anon" });
-      expect(after.u).toBe("anon");
-    } finally {
-      await holder.ttechDb?.destroy();
-      holder.ttechDb = previous;
-    }
+  it("Web のロール(ttech_web)のまま動き、ロールを切り替えない", async () => {
+    const r = await db.withDb((trx) => db.sql<{ u: string; s: string }>`select current_user as u, session_user as s`.execute(trx));
+    expect(r.rows[0]).toEqual({ u: "ttech_web", s: "ttech_web" });
   });
 
-  // フェーズ7 の 7-5 から、Web のロールは表に直接の権限を持つ(判定は Web のコード)。表の作成や削除はできない
+  // フェーズ7 から、Web のロールは表に直接の権限を持つ(判定は Web のコード)。表の作成や削除はできない
   it("Web のロールは表を直接読めるが、表の作成はできない", async () => {
     const client = new pg.Client({ connectionString: env.DATABASE_URL });
     await client.connect();

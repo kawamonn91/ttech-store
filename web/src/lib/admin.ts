@@ -1,5 +1,5 @@
 import { adminStatus, currentUserFromBearer, currentUserFromCookies } from "./current-user";
-import { asService } from "./db";
+import { withDb } from "./db";
 import { jsonError } from "./http";
 
 export interface AdminUser {
@@ -16,7 +16,7 @@ export async function getAdminUser(): Promise<AdminUser | null> {
 
 /**
  * 管理用 Route Handler の入口。管理者でなければエラーレスポンスを返す。
- * これを通った後にだけ service_role の権限(asService)を使うこと。
+ * これを通った後にだけ、管理者の操作で DB(withDb)を使うこと。
  *
  * Web管理コンソール(Cookie)に加えて、Storeアプリ(ネイティブ)からの
  * `Authorization: Bearer <access_token>` ヘッダーでの呼び出しにも対応する。
@@ -42,7 +42,7 @@ export async function requireAdmin(request?: Request): Promise<{ admin: AdminUse
  * 最初は自分のアプリしか載せないので、管理者=開発者として扱う。
  */
 export async function ensureAdminDeveloper(admin: AdminUser): Promise<void> {
-  await asService(async (trx) => {
+  await withDb(async (trx) => {
     const existing = await trx.selectFrom("developers").select("user_id").where("user_id", "=", admin.id).executeTakeFirst();
     if (existing) return;
     await trx

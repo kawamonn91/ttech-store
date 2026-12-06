@@ -1,4 +1,5 @@
--- 素の PostgreSQL に、これまで Supabase が用意していたものを作る(フェーズ7で RLS をやめるまで使う)。
+-- 素の PostgreSQL に、これまで Supabase が用意していたものを作る。baseline のマイグレーションがこれらを使うため。
+-- ロール anon・authenticated・service_role と auth スキーマは、最後のマイグレーション 20261212000000_drop_rls で消える(フェーズ7)。
 -- 何度流してもよい。パスワードは、手元は web/tests/support/db-roles.sql、本番は移行のときに設定する
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin noinherit; end if;

@@ -133,9 +133,7 @@ export function fakeDb(options: FakeDbOptions = {}) {
       return calls.filter((c) => c.op === "sql" && (!text || c.text?.includes(text)));
     },
     module: {
-      asAnon: <T>(fn: (t: never) => Promise<T>) => run("anon", undefined, fn),
-      asUser: <T>(user: DbUser, fn: (t: never) => Promise<T>) => run("user", user, fn),
-      asService: <T>(fn: (t: never) => Promise<T>) => run("service", undefined, fn),
+      withDb: <T>(fn: (t: never) => Promise<T>) => run("service", undefined, fn),
       sql: sqlProxy,
     },
   };
@@ -160,9 +158,7 @@ function active(): FakeDb {
 export function fakeDbModule(original: Record<string, unknown>) {
   return {
     ...original,
-    asAnon: (fn: (t: never) => Promise<unknown>) => active().module.asAnon(fn),
-    asUser: (user: DbUser, fn: (t: never) => Promise<unknown>) => active().module.asUser(user, fn),
-    asService: (fn: (t: never) => Promise<unknown>) => active().module.asService(fn),
+    withDb: (fn: (t: never) => Promise<unknown>) => active().module.withDb(fn),
     sql: new Proxy(() => {}, {
       apply: (_t, _this, args: [TemplateStringsArray, ...unknown[]]) => active().module.sql(...args),
       get: (_t, prop) => Reflect.get(active().module.sql, prop),

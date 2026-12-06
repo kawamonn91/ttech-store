@@ -1,6 +1,6 @@
 import { jsonArrayFrom, jsonObjectFrom } from "kysely/helpers/postgres";
 import { adminStatus, currentUserFromBearer } from "@/lib/current-user";
-import { asUser } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { internalError, jsonError, jsonOk } from "@/lib/http";
 
 /**
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   try {
     // 承認待ちの一覧は、管理者として操作できる人だけ(is_admin() と同じ: 2段階認証を登録していれば aal2 が要る)
     const isAdmin = (await adminStatus(user)) === "ok";
-    const body = await asUser({ id: user.id, aal: user.aal }, async (trx) => {
+    const body = await withDb(async (trx) => {
       const profile = await trx.selectFrom("profiles").select("role").where("id", "=", user.id).executeTakeFirst();
       const role = profile?.role ?? null;
       const apps = await trx

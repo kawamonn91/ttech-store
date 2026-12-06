@@ -1,11 +1,11 @@
 -- pgTAP: 管理機能(20260925000000_admin.sql)の検証。素の PostgreSQL(db/compose.yml)の上で動く。
---   * 管理者専用アプリが公開カタログに出ないこと
---   * BANされた利用者が、有効なトークンでも読み書きできないこと(restrictive RLS)
---   * 管理者向けのユーザー一覧・監査ログが service_role 専用であること
---   * 報告が入ったときの通知トリガーが、報告の登録を止めないこと・設定(シークレット)が守られていること
+--   * 管理者専用アプリが最新リリースのビューに出ないこと
+--   * BAN の判定(is_user_banned)・管理者向けのユーザー一覧・監査ログ
+--   * 報告の登録(diary_report_entry_as)と、DB からの通知のしくみがもう無いこと
+--   (BAN 中の人の読み書きの拒否は、フェーズ7 からログインの判定と Web のコードが受け持つ。API の試験で確かめる)
 -- 実行: web で npm run test:db(フェーズ6 より前の、代用品を入れて動かす版の記録は db/archive/sql-tests/admin)
 begin;
-select plan(19);
+select plan(12);
 
 -- ---------------------------------------------------------------- フィクスチャ(postgres 権限で投入)
 insert into public.ba_user (id, name, email) values
@@ -29,81 +29,28 @@ insert into public.diary_entries (id, user_id, body, visibility) values
   ('11100000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-00000000000a', 'Aliceの公開投稿', 'public'),
   ('11100000-0000-0000-0000-000000000002', 'b1000000-0000-0000-0000-00000000000b', 'Bobの公開投稿', 'public');
 
--- ---------------------------------------------------------------- 1. 管理者専用アプリは公開カタログに出ない
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
-set local role anon;
+-- ---------------------------------------------------------------- 1. 管理者専用アプリは最新リリースのビューに出ない
 select is((select count(*) from public.latest_releases where app_id in ('aa100000-0000-0000-0000-000000000001', 'aa100000-0000-0000-0000-000000000002')),
-  1::bigint, '最新リリースのビューにも管理者専用アプリは出ない');
+  1::bigint, '最新リリースのビューに管理者専用アプリは出ない');
 
-reset role;
-select set_config('request.jwt.claims', '{"sub":"b1000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
-set local role authenticated;
-
-reset role;
-select set_config('request.jwt.claims', '{"sub":"e1000000-0000-0000-0000-00000000000e","role":"authenticated"}', true);
-set local role authenticated;
-select is((select count(*) from public.apps where slug like 'adm-%'), 2::bigint, '管理者本人には両方見える');
-select throws_ok(
-  $$ update public.apps set admin_only = false where slug = 'adm-private-app' $$,
-  '42501', null, '開発者は admin_only を自分で変えられない(列権限)'
-);
-
--- ---------------------------------------------------------------- 2. BAN(restrictive RLS)
-reset role;
+-- ---------------------------------------------------------------- 2. BAN の判定
 select is(public.is_user_banned('a1000000-0000-0000-0000-00000000000a'), false, 'BANされていない利用者は false');
 update public.profiles set banned_at = now(), ban_reason = '迷惑行為' where id = 'a1000000-0000-0000-0000-00000000000a';
 select is(public.is_user_banned('a1000000-0000-0000-0000-00000000000a'), true, 'BANされた利用者は true');
-
-select set_config('request.jwt.claims', '{"sub":"b1000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
-set local role authenticated;
-select lives_ok(
-  $$ insert into public.reviews (app_id, user_id, rating, body) values ('aa100000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-00000000000b', 5, 'よい') $$,
-  'BANされていない人はレビューを書ける'
-);
-
-reset role;
-select set_config('request.jwt.claims', '{"sub":"a1000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
-set local role authenticated;
-
--- BAN解除で元に戻る
-reset role;
 update public.profiles set banned_at = null, ban_reason = null where id = 'a1000000-0000-0000-0000-00000000000a';
-select set_config('request.jwt.claims', '{"sub":"b1000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
-set local role authenticated;
-select is((select count(*) from public.diary_entries where id in ('11100000-0000-0000-0000-000000000001', '11100000-0000-0000-0000-000000000002')),
-  2::bigint, 'BAN解除で、投稿がまた見える');
 
--- ---------------------------------------------------------------- 3. 管理者向けのユーザー一覧・監査ログは service_role 専用
-reset role;
-select set_config('request.jwt.claims', '{"sub":"e1000000-0000-0000-0000-00000000000e","role":"authenticated"}', true);
-set local role authenticated;
-select throws_ok($$ select * from public.admin_list_users('adm-') $$, '42501', null, '管理者でも、アプリ(authenticated)からは一覧関数を呼べない');
-select throws_ok($$ select * from public.admin_audit_log $$, '42501', null, '管理者でも、アプリから監査ログは読めない');
-
-reset role;
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
-set local role anon;
-select throws_ok($$ select * from public.admin_list_users('adm-') $$, '42501', null, '未ログインも一覧関数を呼べない');
-
-reset role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-set local role service_role;
-select is((select count(*) from public.admin_list_users('adm-')), 3::bigint, 'service_role は一覧を取得できる(検索語で絞れる)');
+-- ---------------------------------------------------------------- 3. 管理者向けのユーザー一覧・監査ログ
+select is((select count(*) from public.admin_list_users('adm-')), 3::bigint, 'ユーザー一覧を取得できる(検索語で絞れる)');
 select is((select diary_count from public.admin_list_users('adm-alice')), 1::bigint, '一覧に投稿数が入る');
 select is((select count(*) from public.admin_list_users('%')), (select count(*) from public.admin_list_users('')), 'ワイルドカードは検索語として効かない');
 insert into public.admin_audit_log (admin_id, action, target_type, target_id) values ('e1000000-0000-0000-0000-00000000000e', 'user.ban', 'user', 'x');
-select is((select count(*) from public.admin_audit_log), 1::bigint, 'service_role は監査ログを書ける');
+select is((select count(*) from public.admin_audit_log), 1::bigint, '監査ログを書ける');
 
--- ---------------------------------------------------------------- 4. 通知(フェーズ5 で Web の処理に移した)
--- 報告は登録でき、DB からの通知のトリガー・関数・設定の表はもう無い(通知は Web の notifyAdmin が送る)
-select set_config('request.jwt.claims', '{"sub":"b1000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
-set local role authenticated;
+-- ---------------------------------------------------------------- 4. 報告と通知(通知はフェーズ5 で Web の処理に移した)
 select lives_ok(
-  $$ select public.diary_report_entry('11100000-0000-0000-0000-000000000001', 'spam', '通知のテスト') $$,
+  $$ select public.diary_report_entry_as('b1000000-0000-0000-0000-00000000000b', '11100000-0000-0000-0000-000000000001', 'spam', '通知のテスト') $$,
   '報告は登録できる'
 );
-
-reset role;
 select is((select count(*) from public.diary_reports where entry_id = '11100000-0000-0000-0000-000000000001'), 1::bigint, '報告が保存されている');
 select is(
   (select count(*) from pg_trigger where tgname in ('diary_reports_notify', 'review_reports_notify', 'developers_notify') and not tgisinternal),

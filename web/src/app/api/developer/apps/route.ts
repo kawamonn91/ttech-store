@@ -1,5 +1,5 @@
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
-import { asService, isUniqueViolation } from "@/lib/db";
+import { withDb, isUniqueViolation } from "@/lib/db";
 import { categoryExists, CreateAppBody, firstIssue, nameProblem, packageProblem, requireDeveloper, slugProblem, suggestSlug } from "@/lib/developer";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (problem) return jsonError(problem, 400);
 
   try {
-    const problemResponse = await asService(async (trx) => {
+    const problemResponse = await withDb(async (trx) => {
       const { count } = await trx
         .selectFrom("apps")
         .select((eb) => eb.fn.countAll<number>().as("count"))
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     // URL用の名前が自動で決めたものなら、すでに使われていても、ランダムな接尾辞を付けて1回だけやり直す
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const created = await asService((trx) =>
+        const created = await withDb((trx) =>
           trx
             .insertInto("apps")
             .values({

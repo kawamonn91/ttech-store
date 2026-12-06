@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, sql } from "./db";
+import { withDb, sql } from "./db";
 import { env } from "./env";
 import { DOWNLOAD_URL_TTL_SECONDS, presignDownload } from "./r2";
 import type { DownloadInfoDto } from "./dto";
@@ -48,7 +48,7 @@ export async function issueDownload(
   userId: string | null,
   isAdmin: () => Promise<boolean> = async () => false,
 ): Promise<DownloadInfoDto> {
-  const release = (await asService((trx) =>
+  const release = (await withDb((trx) =>
     trx
       .selectFrom("app_releases")
       .select((eb) => [
@@ -76,7 +76,7 @@ export async function issueDownload(
   }
 
   try {
-    await asService((trx) =>
+    await withDb((trx) =>
       sql`select public.record_download(p_release_id => ${release.id}::uuid, p_user_id => ${userId}::uuid, p_device_hash => ${hashDevice(deviceId)})`.execute(trx),
     );
   } catch (recordError) {

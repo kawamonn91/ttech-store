@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
 const Body = z.object({ action: z.enum(["publish", "reject", "unpublish"]) });
@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const release = await asService((trx) =>
+    const release = await withDb((trx) =>
       trx
         .selectFrom("app_releases")
         .select((eb) => [
@@ -50,7 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     try {
-      await asService((trx) => trx.updateTable("app_releases").set(update).where("id", "=", id).execute());
+      await withDb((trx) => trx.updateTable("app_releases").set(update).where("id", "=", id).execute());
     } catch (error) {
       // トリガーの例外(署名鍵不一致など)は利用者に分かる文言で返す
       return jsonError(error instanceof Error ? error.message : String(error), 422);
@@ -61,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const app = release.apps;
     if (action === "publish" && app && app.status !== "published") {
       try {
-        await asService((trx) => trx.updateTable("apps").set({ status: "published" }).where("id", "=", release.app_id).execute());
+        await withDb((trx) => trx.updateTable("apps").set({ status: "published" }).where("id", "=", release.app_id).execute());
       } catch (appError) {
         return jsonError(appError instanceof Error ? appError.message : String(appError), 422);
       }

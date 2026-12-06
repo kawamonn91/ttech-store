@@ -1,6 +1,5 @@
-import { sql } from "kysely";
-import { asDiaryUser, withDiaryUser } from "@/lib/diary-api";
-import { isUuid } from "@/lib/db";
+import { withDiaryUser } from "@/lib/diary-api";
+import { isUuid, withDb } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/http";
 
 /**
@@ -9,11 +8,11 @@ import { jsonError, jsonOk } from "@/lib/http";
  *  - ids=<uuid>,<uuid>: 表示名をまとめて引く(最大200件。友達コードは返さない)
  */
 export async function GET(request: Request) {
-  return withDiaryUser(request, async (user) => {
+  return withDiaryUser(request, async () => {
     const url = new URL(request.url);
     const code = url.searchParams.get("friend_code");
     if (code !== null) {
-      const rows = await asDiaryUser(user, async (trx) =>
+      const rows = await withDb(async (trx) =>
         {
         const c = code.trim().toUpperCase();
         if (!c) return [];
@@ -26,7 +25,7 @@ export async function GET(request: Request) {
     if (idsParam !== null) {
       const ids = [...new Set(idsParam.split(",").map((s) => s.trim().toLowerCase()).filter(isUuid))].slice(0, 200);
       if (ids.length === 0) return jsonOk([]);
-      const rows = await asDiaryUser(user, (trx) => trx.selectFrom("diary_public_profiles").select(["id", "display_name"]).where("id", "in", ids).execute());
+      const rows = await withDb((trx) => trx.selectFrom("diary_public_profiles").select(["id", "display_name"]).where("id", "in", ids).execute());
       return jsonOk(rows);
     }
     return jsonError("friend_code か ids を指定してください", 400);

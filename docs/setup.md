@@ -8,8 +8,8 @@
 DB は素の PostgreSQL 15(Docker のコンテナ)。手元と CI は `db/compose.yml`(`cd web && npm run stack:start` で起動して作り直す)。本番も同じ考え方で、サーバーの中だけで待ち受ける。
 
 1. 本番用の compose を作る(`web/scripts/ops/remote/new-db-up.sh` と同じ形): イメージ `postgres:15`、待ち受けは `127.0.0.1:54330` だけ、データは名前付きボリューム、`POSTGRES_PASSWORD` は権限 600 のファイルから読む。
-2. 次の順に流す: `db/bootstrap.sql`(ロール `anon`・`authenticated`・`service_role`・`ttech_web`・`ttech_auth` と `auth.uid()` など)→ `db/migrations/` の SQL を名前の順に(`web/scripts/db-migrate.mjs` が、`ops.applied_migrations` に無いものだけを流して記録する)→ `db/seed.sql`。
-3. ロール `ttech_web`(Web が使う)と `ttech_auth`(ログインの Better Auth が使う)にパスワードを設定する(`alter role ... password '...'`)。接続文字列 `DATABASE_URL`・`AUTH_DATABASE_URL` はこのロールで作る。
+2. 次の順に流す: `db/bootstrap.sql`(ロール `ttech_web`・`ttech_auth` と、baseline が使う Supabase の頃のロール・`auth.uid()` など。これらは最後のマイグレーション `drop_rls` で消える)→ `db/migrations/` の SQL を名前の順に(`web/scripts/db-migrate.mjs` が、`ops.applied_migrations` に無いものだけを流して記録する)→ `db/seed.sql`。
+3. ロール `ttech_web`(Web が使う)と `ttech_auth`(ログインの Better Auth が使う)にパスワードを設定する(`alter role ... password '...'`)。接続文字列 `DATABASE_URL`・`AUTH_DATABASE_URL` はこのロールで作る。**DB に RLS は無い**(フェーズ7)。誰が何を読み書きできるかは Web のコード(`web/src/lib/authz.ts`・ログインと管理者の確認)で判定する。
 4. 自分のアカウントを管理者にする: ストアのアプリか Web でアカウントを登録してから
    ```sql
    update public.profiles set role = 'admin' where id = '<そのユーザーのUUID>';

@@ -1,7 +1,7 @@
 import type { Selectable } from "kysely";
 import { z } from "zod";
 import { PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
-import { asService, isUuid, type Db } from "./db";
+import { withDb, isUuid, type Db } from "./db";
 import { jsonError } from "./http";
 import { authUserInfo } from "./auth-users";
 import { currentUserFromCookies } from "./current-user";
@@ -150,7 +150,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
 /** BANされていないか(BANされたユーザーは、開発者としての操作もできない) */
 async function isBanned(userId: string): Promise<boolean> {
-  const row = await asService((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
+  const row = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
   return !!row?.banned_at;
 }
 
@@ -164,12 +164,12 @@ export async function requireUser(): Promise<{ user: SessionUser } | { response:
 
 /**
  * 承認済みの開発者としてログインしていることを求める。
- * この後にだけ asService を使う(所有者の確認は、各ルートで、アプリの developer_id と照合する)。
+ * この後にだけ withDb を使う(所有者の確認は、各ルートで、アプリの developer_id と照合する)。
  */
 export async function requireDeveloper(): Promise<{ user: SessionUser; developer: DeveloperRow } | { response: Response }> {
   const auth = await requireUser();
   if ("response" in auth) return auth;
-  const developer = (await asService((trx) =>
+  const developer = (await withDb((trx) =>
     trx
       .selectFrom("developers")
       .select(["user_id", "name", "contact_email", "website", "status", "review_mode", "terms_accepted_at"])

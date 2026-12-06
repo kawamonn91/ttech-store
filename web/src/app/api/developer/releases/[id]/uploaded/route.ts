@@ -1,5 +1,5 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { appSuspendedResponse, requireDeveloper } from "@/lib/developer";
 import { internalError, jsonError } from "@/lib/http";
 import { finalizeUploadedRelease } from "@/lib/release-upload";
@@ -16,7 +16,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (!isUuid(id)) return jsonError("リリースが見つかりません", 404);
 
   try {
-    const release = await asService((trx) =>
+    const release = await withDb((trx) =>
       trx
         .selectFrom("app_releases")
         .select((eb) => [

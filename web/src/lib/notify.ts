@@ -1,5 +1,5 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
-import { asService, displayNames } from "./db";
+import { withDb, displayNames } from "./db";
 import { MailNotConfiguredError, sendAdminMail, type MailMessage } from "./mail";
 import { stripControlChars } from "./text";
 
@@ -146,7 +146,7 @@ export function developerRegisteredMail(d: DeveloperRegistrationInfo): MailMessa
 
 /** 通知された出来事の内容をDBから読み、メールの文面にする。対象が無ければ null */
 export async function loadNotification(kind: NotifyKind, id: string): Promise<MailMessage | null> {
-  return asService(async (trx) => {
+  return withDb(async (trx) => {
     if (kind === "diary_report") {
       const data = await trx
         .selectFrom("diary_reports")

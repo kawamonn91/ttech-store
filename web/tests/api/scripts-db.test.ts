@@ -25,9 +25,9 @@ afterAll(async () => {
 });
 
 describe("スクリプトの DB の読み書き", () => {
-  it("withService は service_role で動き、トランザクションの外に設定が漏れない", async () => {
-    const role = await db.withService(async (c: any) => (await c.query("select current_user as u")).rows[0].u);
-    expect(role).toBe("service_role");
+  it("withService は接続したロールのまま動く(ロールを切り替えない)", async () => {
+    const r = await db.withService(async (c: any) => (await c.query("select current_user as u, session_user as s")).rows[0]);
+    expect(r.u).toBe(r.s);
   });
 
   it("失敗したらまとめて取り消す", async () => {

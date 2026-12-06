@@ -1,7 +1,8 @@
--- pgTAP: RLS・列権限・トリガー(署名鍵の固定)・集計の振る舞いを検証する。
+-- pgTAP: トリガー(署名鍵の固定)・集計・ダウンロードの記録の振る舞いを検証する。
+-- (RLS・列権限の試験は、フェーズ7 で RLS とロール anon・authenticated をなくしたときに外した。権限の判定は Web のコードと API の試験が受け持つ)
 -- 実行: web で npm run test:db
 begin;
-select plan(20);
+select plan(11);
 
 -- ---------------------------------------------------------------- フィクスチャ(postgres 権限で投入)
 insert into public.ba_user (id, name, email) values
@@ -19,69 +20,7 @@ insert into public.apps (id, slug, package_name, developer_id, name, status) val
   ('10000000-0000-0000-0000-000000000001', 'pub-app', 'com.example.pub', '00000000-0000-0000-0000-00000000000d', 'Published', 'published'),
   ('10000000-0000-0000-0000-000000000002', 'draft-app', 'com.example.draft', '00000000-0000-0000-0000-00000000000d', 'Draft', 'draft');
 
--- ---------------------------------------------------------------- 匿名ユーザー
-select set_config('request.jwt.claims', '{"role":"anon"}', true);
-set local role anon;
-
-select is((select count(*) from public.downloads), 0::bigint, '匿名はダウンロード記録を読めない');
-select throws_ok(
-  $$ select contact_email from public.developers $$,
-  '42501',
-  null,
-  '開発者の連絡先メールは列権限で読めない'
-);
-select is(
-  (select name from public.developers where user_id = '00000000-0000-0000-0000-00000000000d'),
-  'Dev Co',
-  '承認済み開発者の名前は公開ページ用に読める'
-);
-select throws_ok(
-  $$ select public.record_download('20000000-0000-0000-0000-000000000001', null, 'x') $$,
-  '42501',
-  null,
-  '匿名は record_download を実行できない'
-);
-
--- ---------------------------------------------------------------- 一般ユーザー(user1)
-reset role;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000e1","role":"authenticated"}', true);
-set local role authenticated;
-
-select throws_ok(
-  $$ update public.profiles set role = 'admin' where id = '00000000-0000-0000-0000-0000000000e1' $$,
-  '42501',
-  null,
-  '自分の role を admin に書き換えられない(列権限)'
-);
-select throws_ok(
-  $$ insert into public.apps (slug, package_name, developer_id, name) values ('x-app', 'com.example.x', '00000000-0000-0000-0000-0000000000e1', 'X') $$,
-  null,
-  null,
-  '開発者でないユーザーはアプリを登録できない'
-);
-
--- ---------------------------------------------------------------- 承認済み開発者
-reset role;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
-set local role authenticated;
-
-select is((select count(*) from public.apps), 2::bigint, '開発者は自分の下書きも読める');
-select throws_ok(
-  $$ update public.apps set status = 'published', featured = true where id = '10000000-0000-0000-0000-000000000002' $$,
-  '42501',
-  null,
-  '開発者は status / featured を変更できない(列権限)'
-);
-select throws_ok(
-  $$ update public.apps set short_desc = '説明' where id = '10000000-0000-0000-0000-000000000002' $$,
-  '42501',
-  null,
-  '開発者は自分のアプリの説明も直接は変更できない(API経由のみ)'
-);
-
--- ---------------------------------------------------------------- 署名鍵の固定トリガー(postgres 権限)
-reset role;
-select set_config('request.jwt.claims', null, true);
+-- ---------------------------------------------------------------- 署名鍵の固定トリガー
 
 insert into public.app_releases (id, app_id, apk_key, version_name, version_code, sha256, signing_cert_sha256, status) values
   ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002', 'k1', '1.0', 1, repeat('a', 64), repeat('c', 64), 'scanned'),

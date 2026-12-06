@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { generateSecret, generateURI, verify } from "otplib";
 import QRCode from "qrcode";
-import { asService } from "./db";
+import { withDb } from "./db";
 import { env } from "./env";
 
 /**
@@ -51,7 +51,7 @@ export async function checkCode(secret: string, code: string, afterStep: number 
 /** 登録を始める。確認済みの鍵があれば例外(置き換えるときは先に removeTotp)。確認前の鍵は上書きする */
 export async function startEnrollment(userId: string, email: string): Promise<{ secret: string; uri: string; qrSvgDataUrl: string }> {
   const secret = generateSecret();
-  await asService(async (trx) => {
+  await withDb(async (trx) => {
     const current = await trx.selectFrom("mfa_totp").select("verified_at").where("user_id", "=", userId).executeTakeFirst();
     if (current?.verified_at) throw new Error("2段階認証は登録済みです");
     await trx
@@ -67,7 +67,7 @@ export async function startEnrollment(userId: string, email: string): Promise<{ 
 
 /** 登録の途中の鍵でコードを確かめ、正しければ確認済みにする */
 export async function confirmEnrollment(userId: string, code: string): Promise<boolean> {
-  return asService(async (trx) => {
+  return withDb(async (trx) => {
     const row = await trx.selectFrom("mfa_totp").select(["secret_ciphertext", "verified_at"]).where("user_id", "=", userId).forUpdate().executeTakeFirst();
     if (!row || row.verified_at) return false;
     const step = await checkCode(decryptSecret(row.secret_ciphertext), code, null);
@@ -79,7 +79,7 @@ export async function confirmEnrollment(userId: string, code: string): Promise<b
 
 /** 確認済みの鍵でコードを確かめる。同じ時間枠(とそれより前)のコードの2回目は false */
 export async function verifyCode(userId: string, code: string): Promise<boolean> {
-  return asService(async (trx) => {
+  return withDb(async (trx) => {
     const row = await trx
       .selectFrom("mfa_totp")
       .select(["secret_ciphertext", "last_used_step"])
@@ -96,15 +96,15 @@ export async function verifyCode(userId: string, code: string): Promise<boolean>
 }
 
 export async function hasVerifiedTotp(userId: string): Promise<boolean> {
-  const row = await asService((trx) => trx.selectFrom("mfa_totp").select("user_id").where("user_id", "=", userId).where("verified_at", "is not", null).executeTakeFirst());
+  const row = await withDb((trx) => trx.selectFrom("mfa_totp").select("user_id").where("user_id", "=", userId).where("verified_at", "is not", null).executeTakeFirst());
   return Boolean(row);
 }
 
 export async function removeTotp(userId: string): Promise<void> {
-  await asService((trx) => trx.deleteFrom("mfa_totp").where("user_id", "=", userId).execute());
+  await withDb((trx) => trx.deleteFrom("mfa_totp").where("user_id", "=", userId).execute());
 }
 
 /** セッションを2段階認証済み(aal2)にする */
 export async function markSessionAal2(sessionId: string): Promise<void> {
-  await asService((trx) => trx.updateTable("ba_session").set({ aal: "aal2", updatedAt: new Date().toISOString() }).where("id", "=", sessionId).execute());
+  await withDb((trx) => trx.updateTable("ba_session").set({ aal: "aal2", updatedAt: new Date().toISOString() }).where("id", "=", sessionId).execute());
 }

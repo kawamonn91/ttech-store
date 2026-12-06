@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { mediaUrl } from "@/lib/dto";
 import { AppForm } from "../../AppForm";
 import { updateApp } from "../../actions";
@@ -10,7 +10,7 @@ import { ReleaseManager, type ReleaseView } from "./ReleaseManager";
 export default async function AdminAppPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const { app, categories, releases } = await asService(async (trx) => ({
+  const { app, categories, releases } = await withDb(async (trx) => ({
     app: await trx.selectFrom("apps").selectAll().where("id", "=", id).executeTakeFirst(),
     categories: await trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute(),
     releases: await trx

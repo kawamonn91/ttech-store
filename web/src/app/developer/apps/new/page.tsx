@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/developer";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { NewAppForm } from "./NewAppForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -12,7 +12,7 @@ export default async function NewAppPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/developer/apps/new");
 
-  const { developer, categories } = await asService(async (trx) => ({
+  const { developer, categories } = await withDb(async (trx) => ({
     developer: await trx.selectFrom("developers").select("status").where("user_id", "=", user.id).executeTakeFirst(),
     categories: await trx.selectFrom("categories").select(["id", "name"]).orderBy("sort_order").execute(),
   }));

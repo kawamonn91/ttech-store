@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { asService } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { ERR, apiErrorCode, gotrueError, hashNonce, readBody, sessionResponseForToken, str, tokenFromHeaders } from "@/lib/gotrue-compat";
 import { internalError } from "@/lib/http";
 import { PASSWORD_LIMIT, isLimited, recordFailure } from "@/lib/rate-limit";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 /** そのメールアドレスのユーザーが BAN 中か(ログインに失敗したあとで、理由を知らせるため) */
 async function bannedByEmail(email: string): Promise<boolean> {
-  const row = await asService((trx) =>
+  const row = await withDb((trx) =>
     trx
       .selectFrom("ba_user")
       .innerJoin("profiles", "profiles.id", "ba_user.id")

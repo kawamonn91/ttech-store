@@ -28,13 +28,11 @@ function getPool(env = process.env) {
   return pool;
 }
 
-/** service_role の権限で、1つのトランザクションの中で fn(client) を実行する。失敗したら取り消す */
+/** 1つのトランザクションの中で fn(client) を実行する。失敗したら取り消す(DB に RLS は無いので、ロールは切り替えない) */
 export async function withService(fn, env = process.env) {
   const client = await getPool(env).connect();
   try {
     await client.query("begin");
-    await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
-    await client.query("set local role service_role");
     const result = await fn(client);
     await client.query("commit");
     return result;

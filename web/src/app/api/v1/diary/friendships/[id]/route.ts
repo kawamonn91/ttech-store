@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { asDiaryUser, noContent, readJson, withDiaryUser } from "@/lib/diary-api";
-import { isUuid } from "@/lib/db";
+import { noContent, readJson, withDiaryUser } from "@/lib/diary-api";
+import { isUuid, withDb } from "@/lib/db";
 import { jsonError } from "@/lib/http";
 
 const Body = z.object({ status: z.enum(["accepted", "declined"]) });
@@ -12,7 +12,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const parsed = Body.safeParse(await readJson(request));
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
     if (!isUuid(id)) return jsonError("友達申請が見つかりません", 404);
-    const result = await asDiaryUser(user, (trx) => trx.updateTable("diary_friendships").set({ status: parsed.data.status }).where("id", "=", id).where("addressee_id", "=", user.id).executeTakeFirst());
+    const result = await withDb((trx) => trx.updateTable("diary_friendships").set({ status: parsed.data.status }).where("id", "=", id).where("addressee_id", "=", user.id).executeTakeFirst());
     if (!Number(result?.numUpdatedRows ?? 0)) return jsonError("友達申請が見つかりません", 404);
     return noContent();
   });
@@ -22,7 +22,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withDiaryUser(request, async (user) => {
     const { id } = await params;
-    if (isUuid(id)) await asDiaryUser(user, (trx) => trx
+    if (isUuid(id)) await withDb((trx) => trx
             .deleteFrom("diary_friendships")
             .where("id", "=", id)
             .where((eb) => eb.or([eb("requester_id", "=", user.id), eb("addressee_id", "=", user.id)]))

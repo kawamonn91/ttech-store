@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { currentUserFromCookies } from "@/lib/current-user";
-import { asUser } from "@/lib/db";
+import { withDb } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
 // 前後の空白を除いて 1〜60 文字(マイページの入力欄の maxLength と同じ)
@@ -15,7 +15,7 @@ export async function PATCH(request: Request) {
   if (!body.success) return jsonError("ユーザーネームは1〜60文字で入力してください", 400);
 
   try {
-    const result = await asUser(user, (trx) =>
+    const result = await withDb((trx) =>
       trx.updateTable("profiles").set({ display_name: body.data.display_name }).where("id", "=", user.id).executeTakeFirst(),
     );
     if (!Number(result?.numUpdatedRows ?? 0)) return jsonError("更新できませんでした", 403);

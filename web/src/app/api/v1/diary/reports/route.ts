@@ -1,12 +1,12 @@
 import { sql } from "kysely";
-import { asService } from "@/lib/db";
-import { asDiaryUser, noContent, readJson, reportInput, withDiaryUser } from "@/lib/diary-api";
+import { withDb } from "@/lib/db";
+import { noContent, readJson, reportInput, withDiaryUser } from "@/lib/diary-api";
 import { jsonError } from "@/lib/http";
 import { notifyAdmin } from "@/lib/notify";
 
 /** 自分がその投稿をすでに報告しているか(報告は1つの投稿に1回。2回目は関数が何もしない) */
 function findMyReport(reporterId: string, entryId: string) {
-  return asService((trx) =>
+  return withDb((trx) =>
     trx.selectFrom("diary_reports").select("id").where("reporter_id", "=", reporterId).where("entry_id", "=", entryId).executeTakeFirst(),
   );
 }
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return jsonError("リクエストが不正です", 400);
     const { entry_id, reason, detail } = parsed.data;
     const before = await findMyReport(user.id, entry_id);
-    await asDiaryUser(user, (trx) => sql`select public.diary_report_entry_as(${user.id}, ${entry_id}, ${reason}, ${detail ?? null})`.execute(trx));
+    await withDb((trx) => sql`select public.diary_report_entry_as(${user.id}, ${entry_id}, ${reason}, ${detail ?? null})`.execute(trx));
     if (!before) {
       const created = await findMyReport(user.id, entry_id);
       if (created) await notifyAdmin("diary_report", created.id);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { addAppMedia, removeScreenshot } from "@/lib/app-media";
-import { asService, isUuid } from "@/lib/db";
+import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
 const appColumns = ["id", "icon_path", "screenshots"] as const;
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ((kind !== "icon" && kind !== "screenshot") || !(file instanceof File)) return jsonError("リクエストが不正です", 400);
 
   try {
-    const result = await asService(async (trx) => {
+    const result = await withDb(async (trx) => {
       const app = await trx.selectFrom("apps").select(appColumns).where("id", "=", id).executeTakeFirst();
       if (!app) return { error: "アプリが見つかりません", status: 404 };
       return addAppMedia(trx, app, kind, file);
@@ -46,7 +46,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (!body.success) return jsonError("リクエストが不正です", 400);
 
   try {
-    const result = await asService(async (trx) => {
+    const result = await withDb(async (trx) => {
       const app = await trx.selectFrom("apps").select(appColumns).where("id", "=", id).executeTakeFirst();
       if (!app) return { error: "アプリが見つかりません", status: 404 };
       return removeScreenshot(trx, app, body.data.path);
