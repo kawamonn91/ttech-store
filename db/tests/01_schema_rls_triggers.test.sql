@@ -1,5 +1,5 @@
 -- pgTAP: RLS・列権限・トリガー(署名鍵の固定)・集計の振る舞いを検証する。
--- 実行: supabase test db   (CI では supabase start の後に実行)
+-- 実行: web で npm run test:db
 begin;
 select plan(22);
 

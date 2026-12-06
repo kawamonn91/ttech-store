@@ -1,11 +1,11 @@
 -- pgTAP: 開発者プラットフォーム(20260926000000_developer_platform.sql)の検証。
 --   * 開発者名が(大文字小文字を区別せず)重複できないこと
 --   * 開発者が、アプリ・リリースを直接作れない(API経由のみ)こと
---   * アイコン/スクリーンショットのパス・Storage への直接書き込みが、開発者にはできないこと
+--   * アイコン/スクリーンショットのパスを、開発者が直接書き換えられないこと
 --   * 掲載内容の長さの上限、review_mode が公開されないこと
--- 実行: supabase test db
+-- 実行: web で npm run test:db
 begin;
-select plan(18);
+select plan(17);
 
 -- ---------------------------------------------------------------- フィクスチャ
 insert into public.ba_user (id, name, email) values
@@ -58,10 +58,6 @@ select throws_ok(
 select throws_ok(
   $$ select review_mode from public.developers $$,
   '42501', null, 'review_mode は API から読めない(列権限)'
-);
-select throws_ok(
-  $$ insert into storage.objects (bucket_id, name, owner) values ('app-media', 'dd100000-0000-0000-0000-000000000001/icon.png', 'd1000000-0000-0000-0000-00000000000d') $$,
-  '42501', null, '開発者は、画像を Storage へ直接アップロードできない'
 );
 
 -- ---------------------------------------------------------------- 4. DB制約・友達申請の自己承認防止

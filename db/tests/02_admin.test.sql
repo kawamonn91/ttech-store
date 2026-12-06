@@ -1,9 +1,9 @@
--- pgTAP: 管理機能(20260925000000_admin.sql)の検証。本物の Supabase(auth / storage / pg_net)上で動く。
+-- pgTAP: 管理機能(20260925000000_admin.sql)の検証。素の PostgreSQL(db/compose.yml)の上で動く。
 --   * 管理者専用アプリが公開カタログに出ないこと
 --   * BANされた利用者が、有効なトークンでも読み書きできないこと(restrictive RLS)
 --   * 管理者向けのユーザー一覧・監査ログが service_role 専用であること
 --   * 報告が入ったときの通知トリガーが、報告の登録を止めないこと・設定(シークレット)が守られていること
--- 実行: supabase test db   (Docker で使い捨てのPostgresに代用品を入れて動かす版は supabase/sql-tests/admin)
+-- 実行: web で npm run test:db(フェーズ6 より前の、代用品を入れて動かす版の記録は db/archive/sql-tests/admin)
 begin;
 select plan(27);
 

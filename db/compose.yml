@@ -1,0 +1,15 @@
+# 手元と CI の検証用の DB。データは残さない(テストのたびに web/scripts/db-reset.mjs で作り直す)
+services:
+  db:
+    build: .
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_PASSWORD: local-only
+    volumes:
+      - ./tests:/tests:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
