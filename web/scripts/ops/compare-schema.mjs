@@ -11,7 +11,7 @@ export function schemaLines(text) {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trimEnd();
     if (!line || line.startsWith("--")) continue;
-    if (/^\(restrict|unrestrict) /.test(line)) continue;
+    if (/^\\(restrict|unrestrict) /.test(line)) continue;
     if (/^SET /.test(line) || /^SELECT pg_catalog\.set_config\('search_path'/.test(line)) continue;
     if (/^CREATE SCHEMA public;$/.test(line) || /^COMMENT ON SCHEMA public /.test(line)) continue;
     if (/^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) /.test(line) && SUPABASE_ROLES.test(line)) continue;
