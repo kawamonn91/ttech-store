@@ -23,4 +23,6 @@ volumes:
 YAML
 cd "$dir"
 docker compose up -d --wait
+# the container is "up" before PostgreSQL finishes its first start; wait until it accepts connections
+for i in $(seq 1 30); do docker exec ttech-db pg_isready -U postgres -q && break; sleep 2; done
 docker exec ttech-db psql -U postgres -tAc 'select 1'

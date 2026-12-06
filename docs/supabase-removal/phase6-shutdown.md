@@ -372,12 +372,12 @@ npm run test:smoke
 
 | ステップ | 日付 | 結果・メモ |
 |---|---|---|
-| 6-0 | | マージ前の main: `` / 本番の DB のメジャー版: |
-| 6-1 | | |
-| 6-2 | | |
-| 6-3 | | |
-| 6-4 | | |
-| 6-5 | | スキーマの違い: / 行数の比較: |
-| 6-6 | | A / B / C / D / E。停止していた時間: |
-| 6-7 | | |
-| 6-8 | | 2週間後の片付け: |
+| 6-0 | 2026-12-06 | マージ前の main: `74c1b2d` / 本番の DB のメジャー版: 15(Supabase の `postgres:15.8`) |
+| 6-1 | 2026-12-06 | app-media 98件はすべて R2 にあり(写しの失敗 0)、diary-media は 0件 |
+| 6-2 | 2026-12-06 | `6e7b490`・`f62927d`・`9dd59a3`。PostgREST と比べていた試験は、比べて同じだった実行で結果をスナップショットに記録してから PostgREST を外した(行の形は、毎回変わる友達コードと APK のハッシュをならす)。**手順書との違い**: 役目を終えた `create-smoke-accounts.mjs` も消した。ログインの表の守りの試験は、PostgREST ではなく DB のロール(anon・authenticated)で確かめる形にした。プライバシーポリシーの委託先から Supabase を外した。スモークテストに「古い口が 404」を足した |
+| 6-3 | 2026-12-06 | `7001f8d`・`af5fbcb`・`4242409`・`9bc0113`。**手順書との違い**: 手元の Supabase は PostgreSQL 17 だったので、baseline から 17 だけの行(`SET transaction_timeout`・権限 `MAINTAIN`・`estrict`)を外し、設定は `SET LOCAL` にした。pgTAP の `pg_prove` のため `libtap-parser-sourcehandler-pgtap-perl` も入れ、`create extension pgtap` は `test:db` で行う。Storage への直接書き込みの pgTAP(1件)を外して 85件。合格: test:db・typecheck・単体 373件・API 232件・build・型の差分なし・CI 全部緑。**API テストは持ち主の判断で1回だけ**(3回のうち2回は、スクリプトの先頭の行と改行の違いで試験が始まらず、直したあと持ち主が1回でよいとした) |
+| 6-4 | 2026-12-06 | バックアップ `20261206T075051Z-phase6-step4`。反映 → スモーク 16件合格。`/rest/v1`・`/rest/v1/profiles`・`/auth/v1/settings` は 404(`/rest/v1/` は末尾の `/` を外す 308 の後 404)、古い画像の URL は `/media/app/...` へ 308 |
+| 6-5 | 2026-12-06 | スキーマの違い: 1つの CHECK 制約の括弧の付け方だけ(`apps_text_length`。意味は同じ。PostgreSQL 15 と 17 の書き出し方の違い)/ 行数の比較: 18個の表で一致(`ops.applied_migrations` は除く)。写したデータで手元の Web にスモーク 16件合格(管理者の2段階認証の確認のため、本番の `MFA_ENCRYPTION_KEY` を表示せずに手元の Web にだけ渡した)。手元の DB はその後消した |
+| 6-6 | 2026-12-06 | A: `ttech-db`(PostgreSQL 15.20、127.0.0.1:54330)。起動直後の確認が早すぎて1回失敗したので、`new-db-up.sh` に待ちを足した / B: バックアップ `20261206T075532Z-phase6-cutover`、row counts match / C: **手順書との違い**: 接続先を変えたあと、組み立て直しはせず Web を起動し直した(接続先は起動のときに読むため)。スモーク 16件合格、新しい DB への接続 ttech_web 10・ttech_auth 1、古い DB へは 0 / D: Supabase の5つのコンテナを停止、スモーク 16件合格 / E: `.env.prod.local` を 54330・`ttech-db` に、トンネル経由の接続を確認。停止していた時間: 約9秒(16:55:35〜16:55:44) |
+| 6-7 | 2026-12-06 | `b6a36f1`。setup.md の DB の節・`db-migration.md`(名前を変えた)・admin.md・developer-platform.md・README・web/README・AGENTS.md |
+| 6-8 | 2026-12-06 | 持ち主への依頼は最終報告で伝えた。2週間後の片付け: 2026-12-20 以降 |
