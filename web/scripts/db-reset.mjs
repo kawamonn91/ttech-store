@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // 手元・CI の DB(db/compose.yml)を作り直す: スキーマを消す → db/bootstrap.sql → 全マイグレーション → db/seed.sql(--no-seed で省く)
 // → tests/support/db-roles.sql(手元だけのパスワード)。ローカル以外の DB には何もしない。
 import { readFileSync } from "node:fs";

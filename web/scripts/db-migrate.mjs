@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // db/migrations/*.sql を名前の順に、ops.applied_migrations に無いものだけ、1つずつトランザクションで流して記録する。
 // 接続先は DATABASE_ADMIN_URL(web/.env.local。TTECH_ENV_FILE で別のファイル)。
 // 最初の baseline のときは ops の表がまだ無いので、表が無ければ「何も適用していない」とみなす(baseline が表を作る)。
