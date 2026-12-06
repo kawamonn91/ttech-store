@@ -6,7 +6,7 @@ import { webRoot } from "../support/env";
 import { diaryDriver } from "../scenarios/diary";
 
 /**
- * 本番のスモークテスト(https://store.kawamonn.com)。利用者と同じ権限だけで確かめる(service role の鍵は読まない)。
+ * 本番のスモークテスト(既定は https://store.kawamonn.com。リハーサルでは SMOKE_BASE_URL で手元に向ける)。利用者と同じ権限だけで確かめる(service role の鍵は読まない)。
  * 値は web/.env.prod.local から読む。ログインはアプリと同じ /api/v1/auth、日記はアプリと同じ /api/v1/diary を使う。
  */
 const WANT = ["SMOKE_USER_EMAIL", "SMOKE_USER_PASSWORD", "SMOKE_ADMIN_EMAIL", "SMOKE_ADMIN_PASSWORD", "SMOKE_ADMIN_TOTP_SECRET"];
@@ -17,7 +17,9 @@ for (const line of readFileSync(path.join(webRoot, ".env.prod.local"), "utf8").s
   const k = line.slice(0, i).trim();
   if (WANT.includes(k)) env[k] = line.slice(i + 1).trim().replace(/^"|"$/g, "");
 }
-const SITE = "https://store.kawamonn.com";
+const SITE = (process.env.SMOKE_BASE_URL || "https://store.kawamonn.com").replace(/\/+$/, "");
+/** 手元に向けたとき(リハーサル)。画像は R2 が偽物なので確かめない */
+const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(SITE);
 const driver = authDriver({ siteUrl: SITE });
 const user = { email: env.SMOKE_USER_EMAIL, password: env.SMOKE_USER_PASSWORD };
 const admin = { email: env.SMOKE_ADMIN_EMAIL, password: env.SMOKE_ADMIN_PASSWORD, totpSecret: env.SMOKE_ADMIN_TOTP_SECRET };
@@ -60,6 +62,7 @@ describe("公開のページと API", () => {
       const d = await get(`/api/v1/apps/${a.slug}`);
       expect(d.status, a.slug).toBe(200);
       const detail = d.json.app ?? d.json;
+      if (LOCAL) continue;
       for (const u of [detail.iconUrl, ...(detail.screenshots ?? [])].filter(Boolean)) {
         expect((await fetchRetry(u, { method: "HEAD" })).status, u).toBe(200);
       }

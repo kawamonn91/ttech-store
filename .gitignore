@@ -16,3 +16,6 @@ supabase/.temp/
 # Python cache
 __pycache__/
 *.pyc
+
+# 本番の DB のコンテナの設定(サーバーの DEPLOY_DIR の下。パスワードを含む)
+/db-prod/
