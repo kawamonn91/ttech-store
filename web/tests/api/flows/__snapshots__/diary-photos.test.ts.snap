@@ -1,0 +1,30 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`応答の形が PostgREST と同じ > GET entries?scope=timeline の1行 = PostgREST の select=* の1行 1`] = `
+{
+  "body": "形の比べ",
+  "created_at": "<ts:+00:00>",
+  "entry_date": "<date>",
+  "id": "<uuid>",
+  "mentioned_user_ids": [
+    "<uuid>",
+  ],
+  "photo_path": null,
+  "updated_at": "<ts:+00:00>",
+  "user_id": "<uuid>",
+  "visibility": "public",
+}
+`;
+
+exports[`応答の形が PostgREST と同じ > GET friendships の行 = PostgREST の行 1`] = `
+[
+  {
+    "addressee_id": "<uuid>",
+    "created_at": "<ts:+00:00>",
+    "id": "<uuid>",
+    "requester_id": "<uuid>",
+    "responded_at": "<ts:+00:00>",
+    "status": "accepted",
+  },
+]
+`;

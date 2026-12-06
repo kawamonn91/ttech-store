@@ -1,34 +1,19 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { readLocalEnv } from "../support/env";
 import type { PersonaKey } from "../support/fixtures";
-import { authDriverName } from "../support/auth-driver";
 import { BASE_URL, credential, fixtures, localAuthDriver, resetFixtures } from "../support/http";
 import { diaryDriver, type DiaryDriver } from "../scenarios/diary";
 
 /**
  * 日記の公開範囲などのシナリオ。人物の関係(fixtures): user1 と user2 は友達、user1 は user5 をブロック、
- * user3・user4 は誰とも友達でない。日記の呼び方は DIARY_DRIVER で差し替える。
+ * user3・user4 は誰とも友達でない。日記アプリと同じく Web の API で操作する。
  */
-const env = readLocalEnv();
 const id = (p: string) => fixtures().personas[p as PersonaKey].id;
 
-// 同じシナリオを、PostgREST を直接呼ぶ形(今の日記アプリ)と、Web の API(新しい日記アプリ)の両方で流す。
-// 両方とも合格する = 新しい API の権限が、今の直接アクセスと同じ。
-// Better Auth のログインのトークンは PostgREST では使えないので、そのときは API の形だけを流す(フェーズ3 で両方の合格を確かめた)
-describe.each(authDriverName() === "supabase" ? ["postgrest", "api"] : ["api"])("日記(%s)", (driverName) => {
+describe("日記(api)", () => {
   let d: DiaryDriver;
 
   beforeAll(() => {
-    d = diaryDriver(
-      {
-        url: env.NEXT_PUBLIC_SUPABASE_URL,
-        anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-        token: (p) => credential(p as PersonaKey, "bearer"),
-        userId: id,
-        apiBase: BASE_URL,
-      },
-      driverName,
-    );
+    d = diaryDriver({ token: (p) => credential(p as PersonaKey, "bearer"), userId: id, apiBase: BASE_URL });
   });
 
   describe("公開範囲(D-1〜D-6)", () => {

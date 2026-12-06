@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readLocalEnv } from "../support/env";
+import { normalize } from "./normalize";
 import { resetFixtures } from "../support/http";
 import type { Fixtures } from "../support/fixtures";
 
@@ -24,13 +25,13 @@ afterAll(async () => {
   await (globalThis as unknown as { ttechDb?: Kysely<unknown> }).ttechDb?.destroy();
 });
 
-/** PostgREST から(service role の鍵で)全行を読む */
-async function viaPostgrest(table: string, order: string): Promise<unknown[]> {
-  const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${table}?select=*&order=${order}`, {
-    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
-  });
-  expect(res.status).toBe(200);
-  return res.json();
+/** 毎回変わる値(UUID・日時・ランダムな友達コード・APK のハッシュ)をならし、並びを固定する */
+function snapshotRows(rows: unknown[]): string[] {
+  const RANDOM = new Set(["friend_code", "sha256"]);
+  return rows
+    .map((r) => normalize(Object.fromEntries(Object.entries(r as Record<string, unknown>).map(([k, v]) => [k, RANDOM.has(k) && v ? "<random>" : v]))))
+    .map((r) => JSON.stringify(r))
+    .sort();
 }
 
 const TABLES: [string, string[]][] = [
@@ -50,16 +51,16 @@ const TABLES: [string, string[]][] = [
 ];
 
 describe("DB の入口(asAnon・asUser・asService)", () => {
+  // 行の形(日時の書き方・数の型など)は、PostgREST の結果と同じだったときに記録したスナップショットと比べる(フェーズ6 で PostgREST を外した)
   describe.each(TABLES)("%s の行の形が PostgREST と同じ", (table, keys) => {
     it("全行が一致する", async () => {
-      const expected = await viaPostgrest(table, keys.join(","));
       const actual = await db.asService((trx) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 表の名前を変数で渡すため
         let q = (trx as any).selectFrom(table).selectAll();
         for (const k of keys) q = q.orderBy(k);
         return q.execute();
       });
-      expect(actual).toEqual(expected);
+      expect(snapshotRows(actual as unknown[])).toMatchSnapshot();
     });
   });
 

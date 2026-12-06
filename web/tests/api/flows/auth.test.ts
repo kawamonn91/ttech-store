@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { supabaseAuthDriver } from "../../support/auth-driver";
 import { readLocalEnv } from "../../support/env";
 import { PASSWORD } from "../../support/fixtures";
 import { api, credential, fixtures, resetFixtures } from "../../support/http";
@@ -214,28 +213,17 @@ describe("2段階認証(TOTP)", () => {
 });
 
 describe("ログインの表は外から読めない", () => {
-  it.each(["ba_user", "ba_session", "ba_account", "ba_verification", "mfa_totp"])("%s: 未ログイン・一般ユーザーで PostgREST から読めない", async (table) => {
-    const anon = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${table}?select=*`, { headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY } });
-    const body = await anon.json().catch(() => null);
-    const closed = [401, 403, 404].includes(anon.status) || (anon.status === 200 && Array.isArray(body) && body.length === 0);
-    expect(closed, `${anon.status} ${JSON.stringify(body).slice(0, 200)}`).toBe(true);
-    // Better Auth のトークンは PostgREST の JWT ではないので、送っても未ログインより強くならない
-    const user = await credential("user1", "bearer");
-    const res = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${table}?select=*`, { headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, Authorization: `Bearer ${user}` } });
-    expect(res.status).not.toBe(200);
-  });
-});
-
-describe("古い版のアプリのトークン(LEGACY_SUPABASE_AUTH=1)", () => {
-  it("Supabase Auth のトークンで、ストアの API が使える", async () => {
-    const supa = supabaseAuthDriver({ url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY });
-    const c = { email: `legacy-${randomUUID().slice(0, 8)}@example.test`, password: PASSWORD };
-    const id = await supa.createUser({ ...c, displayName: "古いアプリ" });
-    // 移行(マイグレーション B)で写したのと同じ形: 同じ ID の行を ba_user に入れる(プロフィールはトリガーが作る)
-    await db.query(`insert into public.ba_user (id, name, email, "emailVerified") values ($1, '古いアプリ', $2, true)`, [id, c.email]);
-    const legacy = await supa.bearer(c);
-    const me = await api("/api/v1/me/account", { headers: bearer(legacy) });
-    expect(me.status).toBe(200);
-    expect(me.json.role).toBe("user");
+  it.each(["ba_user", "ba_session", "ba_account", "ba_verification", "mfa_totp"])("%s: 未ログイン・一般ユーザーのロールでは読めない", async (table) => {
+    for (const role of ["anon", "authenticated"]) {
+      await db.query("begin");
+      try {
+        await db.query(`set local role ${role}`);
+        const rows = await db.query(`select * from public.${table} limit 1`).then((r) => r.rows, (e: { code?: string }) => e.code);
+        // 権限が無い(42501)か、読めても1行も見えない
+        expect(rows === "42501" || (Array.isArray(rows) && rows.length === 0), `${role}: ${JSON.stringify(rows).slice(0, 200)}`).toBe(true);
+      } finally {
+        await db.query("rollback");
+      }
+    }
   });
 });

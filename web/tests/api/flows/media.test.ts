@@ -3,7 +3,7 @@ import { readLocalEnv } from "../../support/env";
 import { api, resetFixtures } from "../../support/http";
 import type { Fixtures } from "../../support/fixtures";
 
-// アプリの画像のルート(/media/app/...)。R2 から返し、無ければ Supabase Storage から返す(移行の途中の戻り道)。
+// アプリの画像のルート(/media/app/...)。R2 から返し、無ければ 404。古い画像の URL(Supabase Storage の頃)は転送する。
 const env = readLocalEnv();
 for (const k of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_ENDPOINT"]) process.env[k] = env[k];
 
@@ -27,18 +27,11 @@ describe("アプリの画像のルート", () => {
     expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
   });
 
-  it("Supabase Storage にだけある画像も返す(戻り道)", async () => {
-    const path = `${fx.apps.published.id}/shot-legacy-${Date.now()}.png`;
-    const up = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/app-media/${path}`, {
-      method: "POST",
-      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "image/png", "x-upsert": "true" },
-      body: PNG,
-    });
-    expect(up.ok).toBe(true);
-    const res = await fetch(`http://127.0.0.1:3100/media/app/${path}`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("image/png");
-    expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+  it("古い画像の URL は、今の画像の URL へ転送する(308)", async () => {
+    const path = `${fx.apps.published.id}/icon-1.png`;
+    const res = await api(`/storage/v1/object/public/app-media/${path}`);
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe(`/media/app/${path}`);
   });
 
   it.each(["/media/app/..%2F..%2Fetc/passwd", "/media/app/a/b.exe", "/media/app/only.png", `/media/app/nope/missing-${Date.now()}.png`])("%s は 404", async (p) => {

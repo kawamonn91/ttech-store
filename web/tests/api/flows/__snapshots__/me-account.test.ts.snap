@@ -1,0 +1,83 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GET /api/v1/me/account > admin: PostgREST に直接送った結果と同じ 1`] = `
+{
+  "apps": [
+    {
+      "app_releases": [
+        {
+          "auto_approved": false,
+          "created_at": "<ts:+00:00>",
+          "policy_verdict": null,
+          "status": "published",
+          "version_name": "1.0.0",
+        },
+      ],
+      "name": "アプリ fx-admin-only",
+      "status": "published",
+    },
+  ],
+  "pending_releases": [
+    {
+      "apps": {
+        "developers": {
+          "name": "開発者1",
+        },
+        "name": "アプリ fx-published",
+      },
+      "id": "<uuid>",
+      "policy_findings": [],
+      "status": "scanned",
+      "version_name": "1.1.0",
+    },
+  ],
+  "role": "admin",
+}
+`;
+
+exports[`GET /api/v1/me/account > dev1: PostgREST に直接送った結果と同じ 1`] = `
+{
+  "apps": [
+    {
+      "app_releases": [],
+      "name": "アプリ fx-suspended",
+      "status": "suspended",
+    },
+    {
+      "app_releases": [],
+      "name": "アプリ fx-draft",
+      "status": "draft",
+    },
+    {
+      "app_releases": [
+        {
+          "auto_approved": false,
+          "created_at": "<ts:+00:00>",
+          "policy_verdict": "needs_review",
+          "status": "scanned",
+          "version_name": "1.1.0",
+        },
+        {
+          "auto_approved": false,
+          "created_at": "<ts:+00:00>",
+          "policy_verdict": null,
+          "status": "published",
+          "version_name": "1.0.0",
+        },
+      ],
+      "name": "アプリ fx-published",
+      "status": "published",
+    },
+  ],
+  "pending_releases": [],
+  "role": "user",
+}
+`;
+
+exports[`GET /api/v1/me/account > user1: PostgREST に直接送った結果と同じ 1`] = `
+{
+  "apps": [],
+  "pending_releases": [],
+  "role": "user",
+}
+`;
