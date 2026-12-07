@@ -40,15 +40,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 22
       - run: node --test "workers/scan/*.test.mjs"
-      - name: PR 検証・Jira 連携スクリプトの自己テスト
+      - name: PR 検証・Jira 連携・リポジトリ規約チェック
+        env:
+          GUARD_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
         run: |
           python3 .github/scripts/pr-format.py --self-test
           python3 .github/scripts/followups.py --self-test
           python3 .github/scripts/jira-status.py --self-test
+          python3 .github/scripts/repo-guard.py --self-test
+          python3 .github/scripts/repo-guard.py \
+            --check-actions-sha \
+            --check-secrets \
+            --public-repo \
+            --check-migrations-immutable db/migrations \
+            --require-rollback db/rollback \
+            --check-agents-max-chars 2500 \
+            --check-exec store-app/gradlew native-apps/gradlew
 
   android:
     name: Store app (unit tests / assemble)

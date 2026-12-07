@@ -130,7 +130,7 @@ class ConnectionTargetTest {
             port = 22,
             user = "ubuntu",
             authMethod = ConnectionTarget.SshAuthMethod.KEY,
-            privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\ntest\n-----END OPENSSH PRIVATE KEY-----",
+            privateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\ntest\n-----END OPENSSH PRIVATE KEY-----", // guard:ignore
             remoteRoot = "~/src",
         )
 

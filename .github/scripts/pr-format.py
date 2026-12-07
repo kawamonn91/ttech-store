@@ -42,7 +42,7 @@ def filled(lines: list[str]) -> list[str]:
     return out
 
 
-def check(title: str, body: str) -> list[str]:
+def check(title: str, body: str, branch: str = '') -> list[str]:
     problems: list[str] = []
     order, lines = split_sections(body or '')
     missing = [s for s in SECTIONS if s not in order]
@@ -82,13 +82,15 @@ def check(title: str, body: str) -> list[str]:
         if s in lines and not filled(lines[s]):
             problems.append(f'「{s}」が空です（無ければ「なし」と書く）')
 
-    stray = [k for k in dict.fromkeys(KEY_RE.findall((body or '') + '\n' + title)) if k not in keys]
+    stray = [k for k in dict.fromkeys(KEY_RE.findall((body or '') + '\n' + title + '\n' + (branch or ''))) if k not in keys]
     if stray:
         problems.append(
             '「Jira」にリンクの無いチケットのキーがあります: '
             + '、'.join(stray)
             + f'。対応するなら「Jira」にリンクを書き、関係が無いなら消す（例は {PROJECT}-番号 と書く）'
         )
+    if branch and keys and not any(branch.startswith(k) for k in keys):
+        problems.append(f'ブランチ名（{branch}）はチケットのキーで始めてください（例: {keys[0]}-short-name）')
     return problems
 
 
@@ -117,6 +119,12 @@ def self_test() -> None:
         ('複数のチケット', f'{PROJECT}-12 {PROJECT}-13 x', good.replace(f'- {url}', f'- {url}\n- {JIRA_BROWSE}{PROJECT}-13'), []),
         ('KC-番号の例は良い', f'{PROJECT}-12 x', good.replace('- 画面のみ', f'- 画面のみ（例 {PROJECT}-番号）'), []),
     ]
+    branch_cases = [
+        ('ブランチ名にキーあり', f'{PROJECT}-12 x', good, f'{PROJECT}-12-fix', []),
+        ('ブランチ名にキー無し', f'{PROJECT}-12 x', good, 'fix-something', ['ブランチ名']),
+        ('ブランチ名に無関係キー', f'{PROJECT}-12 x', good, f'{PROJECT}-99-fix', [f'{PROJECT}-99']),
+        ('チケット無しは任意ブランチ可', '小さな直し', good.replace(f'- {url}', '- なし（誤字）'), 'chore/typo', []),
+    ]
     failed = 0
     for name, title, body, expect in cases:
         got = check(title, body)
@@ -125,7 +133,15 @@ def self_test() -> None:
         if not ok:
             failed += 1
             print(f'NG {name}: {got}')
-    print(f'pr-format の確かめ: {len(cases) - failed}/{len(cases)} 通過')
+    for name, title, body, branch, expect in branch_cases:
+        got = check(title, body, branch)
+        joined = '\n'.join(got)
+        ok = (not got) if not expect else all(e in joined for e in expect)
+        if not ok:
+            failed += 1
+            print(f'NG {name}: {got}')
+    total = len(cases) + len(branch_cases)
+    print(f'pr-format の確かめ: {total - failed}/{total} 通過')
     sys.exit(1 if failed else 0)
 
 
@@ -134,7 +150,7 @@ def main() -> None:
         sys.stdout.reconfigure(encoding='utf-8')
     if sys.argv[1:] == ['--self-test']:
         self_test()
-    problems = check(os.environ.get('PR_TITLE', ''), os.environ.get('PR_BODY', ''))
+    problems = check(os.environ.get('PR_TITLE', ''), os.environ.get('PR_BODY', ''), os.environ.get('PR_BRANCH', ''))
     if problems:
         lines = ['PR の本文が決まりの形になっていません（AGENTS.md の「PR の本文」）:'] + [f'- {p}' for p in problems]
     else:
