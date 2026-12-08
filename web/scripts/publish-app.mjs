@@ -3,7 +3,12 @@
 //
 // 使い方:
 //   node scripts/publish-app.mjs --apk <path> --name "表示名" [--slug xxx] [--short-desc "..."]
-//     [--description "..."] [--category カテゴリのslug] [--notes "リリースノート"] [--publish] [--admin-only]
+//     [--description "..."] [--category カテゴリのslug] [--notes "リリースノート" | --notes-file <path>] [--publish] [--admin-only]
+//     [--inspection <path>]
+//
+// --inspection: CD(release-app.yml)が Android SDK で検査した結果(JSON)を使い、ここでは検査ツールを動かさない。
+//   aapt2 の無い raspi1(ARM)からの自動公開(docs/release.md の「自動公開」)で使う。APK の SHA-256 とサイズが
+//   検査結果と一致しないときは却下する。ウイルススキャン(VT_API_KEY があるとき)だけは、ここで行う。
 //
 // --admin-only: 管理者専用アプリとして登録する(公開カタログ・ストアの一覧・更新確認には出ず、
 //   管理者としてログインしたときだけダウンロードできる)。新規登録時に指定する。
@@ -25,7 +30,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { inspect } from "../../workers/scan/inspect.mjs";
+import { inspect, sha256, virusTotal } from "../../workers/scan/inspect.mjs";
 import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
 import { R2 } from "./lib/r2.mjs";
 import { closeDb, withService } from "./lib/db.mjs";
@@ -46,6 +51,22 @@ function suggestSlug(packageName) {
     if (seg && !generic.has(seg)) return seg;
   }
   return parts.at(-1)?.toLowerCase() ?? "app";
+}
+
+/**
+ * CD の検査結果(JSON)を、手元の APK と突き合わせて使う。SHA-256 かサイズが違えば { error } を返す。
+ * ウイルススキャンだけは、ここで行う(CD には VirusTotal の鍵を置かないため)
+ */
+export async function inspectionFromFile(apkPath, jsonPath, { hash = sha256, vt = virusTotal, env = process.env } = {}) {
+  const pre = JSON.parse(readFileSync(jsonPath, "utf8"));
+  if (pre.error) return { error: pre.error };
+  const size = statSync(apkPath).size;
+  const actual = await hash(apkPath);
+  if (!pre.sha256 || pre.sha256 !== actual || pre.apkSize !== size) {
+    return { error: "CD の検査結果が APK と一致しません(SHA-256 またはサイズが違います)" };
+  }
+  const scanned = await vt(actual, apkPath, size, env.VT_API_KEY).catch(() => ({ status: "skipped" }));
+  return { ...pre, virusTotal: scanned };
 }
 
 /** web/src/lib/scan.ts の decideScan と同じ判定(ロジックを変えたら両方直すこと) */
@@ -94,10 +115,11 @@ async function main() {
 
   const r2 = new R2(process.env);
   const adminUserId = need(process.env, "ADMIN_USER_ID");
+  const notes = args["notes-file"] ? readFileSync(path.resolve(args["notes-file"]), "utf8").trim() : (args.notes ?? "");
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://store.kawamonn.com";
 
   console.log(`APKを検査しています: ${apkPath}`);
-  const result = await inspect(apkPath);
+  const result = args.inspection ? await inspectionFromFile(apkPath, path.resolve(args.inspection)) : await inspect(apkPath);
   if (result.error) {
     console.error(`検査エラー: ${result.error}`);
     process.exit(1);
@@ -133,7 +155,7 @@ async function main() {
   // リリース作成 + アップロード
   const releaseId = randomUUID();
   const apkKey = `apk/${app.id}/${releaseId}.apk`;
-  await withService((c) => insertRow(c, "app_releases", { id: releaseId, app_id: app.id, apk_key: apkKey, release_notes: args.notes ?? "", status: "uploaded" }));
+  await withService((c) => insertRow(c, "app_releases", { id: releaseId, app_id: app.id, apk_key: apkKey, release_notes: notes, status: "uploaded" }));
   console.log("  R2へアップロード中…");
   await r2.put(apkKey, readFileSync(apkPath));
 

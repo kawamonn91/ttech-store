@@ -1,5 +1,8 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { decideScan } from "./publish-app.mjs";
+import { decideScan, inspectionFromFile } from "./publish-app.mjs";
 
 // web/src/lib/scan.test.ts と同じケースを、CLI側の実装(publish-app.mjs)に対しても確認する。
 // ロジックを変えるときは両方のテストを通すこと。
@@ -50,5 +53,44 @@ describe("decideScan (CLI版)", () => {
 
   it("検査エラーは却下する", () => {
     expect(decideScan({ error: "boom" }, app).status).toBe("rejected");
+  });
+});
+
+describe("inspectionFromFile (CD の検査結果を使う自動公開)", () => {
+  const setup = (pre) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "insp-"));
+    const apk = path.join(dir, "a.apk");
+    writeFileSync(apk, "x".repeat(1234));
+    const json = path.join(dir, "inspection.json");
+    writeFileSync(json, JSON.stringify(pre));
+    return { apk, json };
+  };
+  const vtClean = async () => ({ status: "clean", malicious: 0, suspicious: 0 });
+
+  it("SHA-256 とサイズが合えば、検査結果にウイルススキャンを足して返す", async () => {
+    const { apk, json } = setup(good({ virusTotal: { status: "skipped" } }));
+    const r = await inspectionFromFile(apk, json, { hash: async () => SHA, vt: vtClean, env: {} });
+    expect(r.error).toBeUndefined();
+    expect(r.virusTotal.status).toBe("clean");
+    expect(decideScan(r, app).status).toBe("scanned");
+  });
+
+  it("SHA-256 が違えば却下する", async () => {
+    const { apk, json } = setup(good());
+    const r = await inspectionFromFile(apk, json, { hash: async () => "c".repeat(64), vt: vtClean, env: {} });
+    expect(r.error).toMatch(/一致しません/);
+    expect(decideScan(r, app).status).toBe("rejected");
+  });
+
+  it("サイズが違えば却下する", async () => {
+    const { apk, json } = setup(good({ apkSize: 999 }));
+    const r = await inspectionFromFile(apk, json, { hash: async () => SHA, vt: vtClean, env: {} });
+    expect(r.error).toMatch(/一致しません/);
+  });
+
+  it("CD 側の検査エラーはそのまま返す", async () => {
+    const { apk, json } = setup({ error: "署名を検証できませんでした" });
+    const r = await inspectionFromFile(apk, json, { hash: async () => SHA, vt: vtClean, env: {} });
+    expect(r.error).toBe("署名を検証できませんでした");
   });
 });

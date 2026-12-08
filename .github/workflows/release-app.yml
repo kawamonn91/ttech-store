@@ -1,6 +1,8 @@
 # CD（docs/release.md）。アプリ名/v版 のタグ（store-app/v0.6.5・weight-log/v2.0.2 など）を push すると、
 # そのアプリの署名済みのリリース版を作って GitHub Releases に置く。
 # 手で動かした（workflow_dispatch）ときは、署名済みのビルドと署名の確かめまでにして、リリースは作らない（CD の動作確認用）。
+# auto-release.yml から呼ばれた（workflow_call）ときは、渡されたタグでリリースを作り、自動公開の印 auto-publish.json
+# （検査結果・更新内容）も置く。raspi1 がそれを見つけてストアに公開する（docs/release.md の「自動公開」）。
 # T-tech Store への公開は、ここで作った APK を手元から web/scripts/publish-app.mjs で行う（本番の鍵を GitHub に置かないため）。
 # Web（store.kawamonn.com）は対象外（main マージ後に本番サーバーへ反映する）。
 name: release-app
@@ -14,6 +16,26 @@ on:
         description: "アプリ（store-app、または native-apps/settings.gradle.kts に include したモジュール名）"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        required: true
+      tag:
+        description: "作るリリースのタグ（アプリ名/v版）"
+        type: string
+        required: true
+      ref:
+        description: "ビルドするコミット（PR のマージコミット）"
+        type: string
+        required: true
+      pr:
+        type: string
+        required: true
+      notes:
+        description: "ストアに出す更新内容"
+        type: string
+        required: true
 
 permissions:
   contents: write
@@ -30,20 +52,29 @@ jobs:
     steps:
       # アクションは改ざんに備えてコミットの SHA で固定する（コメントは版）
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       # どのアプリか・版・鍵の名前・ストアに出している版の証明書（SHA-256。APK から誰でも読める値）を決める
       - name: アプリと版を決める
         id: target
         env:
           INPUT_APP: ${{ inputs.app }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          if [ -n "$INPUT_TAG" ]; then
+            app="$INPUT_APP"
+            tag="$INPUT_TAG"
+            if [ "${tag%%/v*}" != "$app" ]; then echo "::error::タグ（$tag）がアプリ（$app）と合いません"; exit 1; fi
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
             app="${GITHUB_REF_NAME%%/v*}"
-            tag_version="${GITHUB_REF_NAME#*/v}"
+            tag="$GITHUB_REF_NAME"
           else
             app="$INPUT_APP"
-            tag_version=""
+            tag=""
           fi
+          tag_version="${tag#*/v}"
           case "$app" in
             store-app)
               project=store-app; module=app; build_file=store-app/app/build.gradle.kts; apk_name=ttech-store
@@ -71,9 +102,9 @@ jobs:
           esac
           version="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$build_file" | head -n 1)"
           if [ -z "$version" ]; then echo "::error::$build_file から versionName を読めません"; exit 1; fi
-          echo "アプリ: $app / versionName: $version / ref: $GITHUB_REF_NAME"
-          if [ -n "$tag_version" ] && [ "$tag_version" != "$version" ]; then
-            echo "::error::タグ（$GITHUB_REF_NAME）が $build_file の versionName（$version）と合いません"
+          echo "アプリ: $app / versionName: $version / タグ: ${tag:-なし}"
+          if [ -n "$tag" ] && [ "$tag_version" != "$version" ]; then
+            echo "::error::タグ（$tag）が $build_file の versionName（$version）と合いません"
             exit 1
           fi
           # 鍵の名前: SIGNING_ + 大文字にして - を _ にしたもの（store-app → SIGNING_STORE_APP）
@@ -86,6 +117,7 @@ jobs:
             echo "version=$version"
             echo "cert=$cert"
             echo "secret=$secret"
+            echo "tag=$tag"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -145,15 +177,46 @@ jobs:
           cp "$apk" "dist/$APK_NAME-$VERSION.apk"
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
+      # 自動公開のときだけ: raspi1 は aapt2 を動かせないので、ここ（Android SDK のある CD）で APK を検査して、
+      # 結果と更新内容を auto-publish.json に入れる。raspi1 は APK の SHA-256 を照らし合わせてから使う
+      - name: 自動公開の印（検査結果・更新内容）を作る
+        if: inputs.tag != ''
+        env:
+          APP: ${{ steps.target.outputs.app }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          VERSION: ${{ steps.target.outputs.version }}
+          TAG: ${{ steps.target.outputs.tag }}
+          PR: ${{ inputs.pr }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            import { inspect } from "./workers/scan/inspect.mjs";
+            const e = process.env;
+            const apk = `${e.APK_NAME}-${e.VERSION}.apk`;
+            const inspection = await inspect(`dist/${apk}`);
+            if (inspection.error) { console.error(`::error::APK の検査に失敗しました: ${inspection.error}`); process.exit(1); }
+            const out = { app: e.APP, tag: e.TAG, versionName: e.VERSION, apk, pr: Number(e.PR), notes: e.NOTES, inspection };
+            writeFileSync("dist/auto-publish.json", JSON.stringify(out, null, 2));
+            console.log(`package=${inspection.packageName} version=${inspection.versionName} (${inspection.versionCode}) sha256=${inspection.sha256}`);
+          '
+
       - name: リリースを作る
-        if: github.ref_type == 'tag'
+        if: steps.target.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           APP: ${{ steps.target.outputs.app }}
           VERSION: ${{ steps.target.outputs.version }}
+          TAG: ${{ steps.target.outputs.tag }}
+          PR: ${{ inputs.pr }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --target "$GITHUB_SHA" --title "$APP $VERSION" \
-            --notes "署名済みのリリース版（コミット $GITHUB_SHA）。T-tech Store への公開は docs/release.md の手順で行う。"
+          sha="$(git rev-parse HEAD)"
+          if [ -n "$PR" ]; then
+            note="PR #$PR のマージで自動で作った署名済みのリリース版（コミット $sha）。raspi1 が T-tech Store に自動で公開する。"
+          else
+            note="署名済みのリリース版（コミット $sha）。T-tech Store への公開は docs/release.md の手順で行う。"
+          fi
+          gh release create "$TAG" dist/* --target "$sha" --title "$APP $VERSION" --notes "$note"
 
       - name: 署名鍵を消す
         if: always()
