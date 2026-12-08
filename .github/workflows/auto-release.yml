@@ -1,0 +1,132 @@
+# 自動公開（docs/release.md の「自動公開」）。リポジトリの持ち主の PR がマージされ、その PR でアプリの versionCode が
+# 上がっていたら、そのアプリの署名済みのリリース版を release-app.yml で作る（タグ アプリ名/v版 と auto-publish.json）。
+# ストアへの公開は raspi1 の auto-publish-apps.sh が Release を見つけて行う（本番の鍵を GitHub に置かないため）。
+#
+# 起動: 人が手でマージしたときは pull_request_target（closed）。auto-merge.yml の GITHUB_TOKEN によるマージでは
+# イベントが起きないため、auto-merge.yml が workflow_dispatch（pr）で呼ぶ。
+# PR のコードは実行しない（main を取り出し、PR の本文はデータとしてだけ読む）。
+name: auto-release
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "マージ済みの PR の番号"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: auto-release-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: detect
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      targets: ${{ steps.find.outputs.targets }}
+      ref: ${{ steps.find.outputs.ref }}
+      pr: ${{ steps.find.outputs.pr }}
+      notes: ${{ steps.find.outputs.notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: versionCode を上げたアプリを探す
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          meta="$(gh pr view "$PR" --json number,state,author,mergeCommit,baseRefName,headRepositoryOwner,title,body,files)"
+          state="$(jq -r '.state' <<< "$meta")"
+          author="$(jq -r '.author.login' <<< "$meta")"
+          head_owner="$(jq -r '.headRepositoryOwner.login // ""' <<< "$meta")"
+          base="$(jq -r '.baseRefName' <<< "$meta")"
+          merge="$(jq -r '.mergeCommit.oid // ""' <<< "$meta")"
+          if [ "$state" != MERGED ] || [ "$base" != main ] || [ -z "$merge" ]; then
+            echo "PR #$PR はマージ済みの main 向けの PR ではありません（state=$state base=$base）"; exit 0
+          fi
+          # 持ち主（と、持ち主のアカウントで動く Claude などのエージェント）が作った PR だけを自動公開する
+          if [ "$author" != "$OWNER" ] || [ "$head_owner" != "$OWNER" ]; then
+            echo "PR #$PR は持ち主の PR ではないため、自動公開しません（author=$author）"; exit 0
+          fi
+          git cat-file -e "$merge^{commit}" || git fetch -q origin "$merge"
+          parent="$(git rev-parse "$merge^1")"
+
+          code_at() { git show "$1:$2" 2>/dev/null | sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' | head -n 1; }
+          name_at() { git show "$1:$2" 2>/dev/null | sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' | head -n 1; }
+
+          targets='[]'
+          while IFS= read -r f; do
+            case "$f" in
+              store-app/app/build.gradle.kts) app=store-app ;;
+              native-apps/*/build.gradle.kts)
+                app="$(cut -d/ -f2 <<< "$f")"
+                git show "$merge:native-apps/settings.gradle.kts" | grep -qx "include(\":$app\")" || continue ;;
+              *) continue ;;
+            esac
+            old="$(code_at "$parent" "$f")"
+            new="$(code_at "$merge" "$f")"
+            name="$(name_at "$merge" "$f")"
+            if [ -z "$old" ]; then
+              echo "::notice::$app は新しいアプリのため自動公開しません（初回の登録は docs/release.md の手順で手から行う）"; continue
+            fi
+            if [ -z "$new" ] || [ -z "$name" ] || [ "$new" -le "$old" ]; then
+              echo "$app: versionCode は上がっていません（$old → ${new:-?}）"; continue
+            fi
+            tag="$app/v$name"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1; then
+              echo "::notice::$tag はすでにあるため作りません"; continue
+            fi
+            echo "$app: versionCode $old → $new（$name）。$tag を作ります"
+            targets="$(jq -c --arg app "$app" --arg tag "$tag" '. + [{app: $app, tag: $tag}]' <<< "$targets")"
+          done < <(jq -r '.files[].path' <<< "$meta")
+
+          # 更新内容: PR 本文の「## 作業概要」の箇条書き。無ければ題名
+          notes="$(jq -r '.body // ""' <<< "$meta" | tr -d '\r' | awk '/^## /{sec=($0 ~ /^## 作業概要/); next} sec && /^- /{sub(/^- /, "・"); print}' | head -n 10)"
+          [ -n "$notes" ] || notes="$(jq -r '.title' <<< "$meta")"
+          echo "更新内容:"; echo "$notes"
+          {
+            echo "targets=$targets"
+            echo "ref=$merge"
+            echo "pr=$PR"
+            echo "notes<<NOTES_EOF_7f3a"
+            echo "$notes"
+            echo "NOTES_EOF_7f3a"
+          } >> "$GITHUB_OUTPUT"
+
+  release:
+    name: release
+    needs: detect
+    if: needs.detect.outputs.targets != '[]' && needs.detect.outputs.targets != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.detect.outputs.targets) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-app.yml
+    with:
+      app: ${{ matrix.target.app }}
+      tag: ${{ matrix.target.tag }}
+      ref: ${{ needs.detect.outputs.ref }}
+      pr: ${{ needs.detect.outputs.pr }}
+      notes: ${{ needs.detect.outputs.notes }}
+    secrets: inherit

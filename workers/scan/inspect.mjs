@@ -133,7 +133,7 @@ async function download(url, dest) {
   await pipeline(src, out);
 }
 
-async function sha256(file) {
+export async function sha256(file) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
@@ -179,7 +179,8 @@ export function parseBadging(output) {
 
 const VT = "https://www.virustotal.com/api/v3";
 
-async function virusTotal(hash, file, size, apiKey) {
+// web/scripts/publish-app.mjs が、CD の検査結果を使うときにも呼ぶ
+export async function virusTotal(hash, file, size, apiKey) {
   if (!apiKey) return { status: "skipped" };
   const headers = { "x-apikey": apiKey };
   const permalink = `https://www.virustotal.com/gui/file/${hash}`;

@@ -22,6 +22,8 @@ jobs:
       contents: write
       pull-requests: write
       checks: read
+      # auto-release.yml を呼ぶため（GITHUB_TOKEN によるマージでは、マージを起点にしたワークフローが動かない）
+      actions: write
     concurrency:
       group: auto-merge-${{ github.repository }}
       cancel-in-progress: false
@@ -105,4 +107,6 @@ jobs:
             # GITHUB_TOKEN による自動マージでは pull_request_target が発火しないため、ここで実行する
             PR_NUMBER="$PR" python3 .github/scripts/followups.py || echo "::warning::PR #$PR の followups.py 実行でエラーが発生しました"
             JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || echo "::warning::PR #$PR の jira-status.py 実行でエラーが発生しました"
+            # versionCode を上げた PR なら、リリース版を作ってストアへ自動公開する（docs/release.md の「自動公開」）
+            gh workflow run auto-release.yml --ref main -f pr="$PR" || echo "::warning::PR #$PR の auto-release の起動に失敗しました"
           done

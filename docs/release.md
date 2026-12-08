@@ -58,3 +58,17 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 1. `native-apps/settings.gradle.kts` に include する
 2. 鍵の証明書の SHA-256 を `release-app.yml` の `case` に足す（`keytool -list -v -keystore <鍵> -alias <別名> -storepass:env 変数名` の `SHA256:` を、`:` を除いて小文字にしたもの）
 3. `bash tools/set-release-secrets.sh <アプリ名>` で鍵を登録する
+
+## 自動公開（2026-12-08〜）
+
+持ち主（`kawamonn91`）の PR で、アプリの `versionCode` を上げてマージすると、ストアまで自動で公開される。手で行うのは、版を上げて PR を出すことだけ。
+
+1. マージ後に `auto-release.yml` が動き、PR で `versionCode` が上がったアプリを探す（自動マージのときは `auto-merge.yml` が呼ぶ。手でマージしたときは `pull_request_target`）。持ち主以外の PR・新しいアプリ（初回の登録）・タグがすでにある版は対象外
+2. `release-app.yml` を呼び、タグ `アプリ名/v版` で Release を作る。そのとき CD で APK を検査し、結果と更新内容（PR 本文の「## 作業概要」の箇条書き。無ければ題名）を `auto-publish.json` として Release に置く
+3. raspi1 の `web/scripts/ops/auto-publish-apps.sh`（crontab から 3 分おき）が、`auto-publish.json` の付いた新しい Release を見つけ、APK の SHA-256 を照らし合わせてから `publish-app.mjs --inspection … --publish` で公開する。結果はメールで届く。ログは raspi1 の `/home/pi/hdd/pi-home/ops/auto-publish-apps.log`
+
+- 本番の鍵は raspi1 から出ない（GitHub には置かない）。raspi1 は aapt2 を動かせないため、APK の検査は CD の結果を使い、ウイルススキャンだけ raspi1 で行う
+- 公開用の追加の値（`ADMIN_USER_ID`・`VT_API_KEY`）は raspi1 の `/home/pi/.config/ttech-store/publish.env`（600）。DB と R2 は Web と同じ `/home/pi/.config/ttech-store/env`
+- 止める: raspi1 で `touch /home/pi/hdd/pi-home/ops/state/auto-publish-apps.off`。版を上げても公開したくない PR は、Draft にして手でマージするか、マージ後に作られた Release を公開前に消す
+- 失敗したときのやり直し: raspi1 の `/home/pi/hdd/pi-home/ops/state/auto-publish-apps.done` からタグの行を消す（次の実行で試し直す）
+- 手でタグを push する従来の手順（上の「新しい版を出す」）も使える。その Release には `auto-publish.json` が無いので、自動では公開されない
