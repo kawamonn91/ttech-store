@@ -45,7 +45,9 @@ fun SettingsScreen(container: DriveContainer, onBack: () -> Unit) {
     val perm by rememberPermState()
     val actions = rememberPermissionActions { }
     val drives by container.repository.drives.collectAsState()
+    val fuelEntries by container.fuel.entries.collectAsState()
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmDeleteFuel by remember { mutableStateOf(false) }
 
     fun update(transform: (DriveSettings) -> DriveSettings) = scope.launch { container.settings.update(transform) }
 
@@ -140,13 +142,15 @@ fun SettingsScreen(container: DriveContainer, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("データ・プライバシー", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "走行の記録(位置・速度など)は、この端末の中だけに保存します。サーバーへの送信や、クラウドへのバックアップはしません。" +
+                        "走行の記録(位置・速度など)と給油の記録は、この端末の中だけに保存します。サーバーへの送信や、クラウドへのバックアップはしません。" +
                             "地図の背景を表示するときだけ、表示する範囲の地図画像を OpenStreetMap から取得します(記録の内容は送りません)。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text("保存している記録: ${drives.size}件", style = MaterialTheme.typography.bodyMedium)
                     OutlinedButton(onClick = { confirmDeleteAll = true }, enabled = drives.isNotEmpty()) { Text("すべての記録を削除") }
+                    Text("保存している給油の記録: ${fuelEntries.size}件", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { confirmDeleteFuel = true }, enabled = fuelEntries.isNotEmpty()) { Text("すべての給油の記録を削除") }
                 }
             }
             androidx.compose.foundation.layout.Spacer(Modifier.padding(bottom = 48.dp)) // ナビゲーションバーに最後のカードが隠れないように
@@ -161,6 +165,16 @@ fun SettingsScreen(container: DriveContainer, onBack: () -> Unit) {
             danger = true,
             onConfirm = { scope.launch { container.repository.deleteAll() } },
             onDismiss = { confirmDeleteAll = false },
+        )
+    }
+    if (confirmDeleteFuel) {
+        ConfirmDialog(
+            title = "すべての給油の記録を削除",
+            message = "${fuelEntries.size}件の給油の記録がすべて削除されます。ドライブの記録は残ります。元には戻せません。",
+            confirmLabel = "すべて削除する",
+            danger = true,
+            onConfirm = { scope.launch { container.fuel.deleteAll() } },
+            onDismiss = { confirmDeleteFuel = false },
         )
     }
 }
