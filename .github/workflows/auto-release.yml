@@ -2,14 +2,13 @@
 # 上がっていたら、そのアプリの署名済みのリリース版を release-app.yml で作る（タグ アプリ名/v版 と auto-publish.json）。
 # ストアへの公開は raspi1 の auto-publish-apps.sh が Release を見つけて行う（本番の鍵を GitHub に置かないため）。
 #
-# 起動: 人が手でマージしたときは pull_request_target（closed）。auto-merge.yml の GITHUB_TOKEN によるマージでは
-# イベントが起きないため、auto-merge.yml が workflow_dispatch（pr）で呼ぶ。
-# PR のコードは実行しない（main を取り出し、PR の本文はデータとしてだけ読む）。
+# 起動: 人が手でマージしたときは main への push（マージコミットから PR を探す）。auto-merge.yml の GITHUB_TOKEN による
+# マージでは push のイベントが起きないため、auto-merge.yml が workflow_dispatch（pr）で呼ぶ（二重には動かない）。
+# PR がない main への push は対象外。PR の本文はデータとしてだけ読む。
 name: auto-release
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -21,13 +20,12 @@ on:
 permissions: {}
 
 concurrency:
-  group: auto-release-${{ github.event.pull_request.number || inputs.pr }}
+  group: auto-release-${{ inputs.pr || github.sha }}
   cancel-in-progress: false
 
 jobs:
   detect:
     name: detect
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -51,9 +49,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
         run: |
           set -euo pipefail
+          if [ -z "$PR" ]; then
+            # push で動いたとき: このコミットをマージコミットに持つ PR を探す
+            PR="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .merge_commit_sha == "'"$GITHUB_SHA"'")][0].number // empty')"
+            if [ -z "$PR" ]; then echo "このコミット（$GITHUB_SHA）は PR のマージではないため、対象外です"; exit 0; fi
+          fi
           meta="$(gh pr view "$PR" --json number,state,author,mergeCommit,baseRefName,headRepositoryOwner,title,body,files)"
           state="$(jq -r '.state' <<< "$meta")"
           author="$(jq -r '.author.login' <<< "$meta")"

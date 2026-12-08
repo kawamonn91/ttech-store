@@ -63,7 +63,7 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 
 持ち主（`kawamonn91`）の PR で、アプリの `versionCode` を上げてマージすると、ストアまで自動で公開される。手で行うのは、版を上げて PR を出すことだけ。
 
-1. マージ後に `auto-release.yml` が動き、PR で `versionCode` が上がったアプリを探す（自動マージのときは `auto-merge.yml` が呼ぶ。手でマージしたときは `pull_request_target`）。持ち主以外の PR・新しいアプリ（初回の登録）・タグがすでにある版は対象外
+1. マージ後に `auto-release.yml` が動き、PR で `versionCode` が上がったアプリを探す（自動マージのときは `auto-merge.yml` が呼ぶ。手でマージしたときは main への push で動き、マージコミットから PR を探す）。持ち主以外の PR・新しいアプリ（初回の登録）・タグがすでにある版は対象外
 2. `release-app.yml` を呼び、タグ `アプリ名/v版` で Release を作る。そのとき CD で APK を検査し、結果と更新内容（PR 本文の「## 作業概要」の箇条書き。無ければ題名）を `auto-publish.json` として Release に置く
 3. raspi1 の `web/scripts/ops/auto-publish-apps.sh`（crontab から 3 分おき）が、`auto-publish.json` の付いた新しい Release を見つけ、APK の SHA-256 を照らし合わせてから `publish-app.mjs --inspection … --publish` で公開する。結果はメールで届く。ログは raspi1 の `/home/pi/hdd/pi-home/ops/auto-publish-apps.log`
 
