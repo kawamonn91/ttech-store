@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,7 +63,7 @@ private enum class HomeViewMode { ByDrive, ByDay }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(container: DriveContainer, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(container: DriveContainer, onOpen: (String) -> Unit, onSettings: () -> Unit, onFuel: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drives by container.repository.drives.collectAsState()
@@ -99,7 +100,10 @@ fun HomeScreen(container: DriveContainer, onOpen: (String) -> Unit, onSettings: 
         item {
             Row(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("ドライブ記録", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }
+                Row {
+                    IconButton(onClick = onFuel) { Icon(Icons.Filled.LocalGasStation, contentDescription = "給油の記録") }
+                    IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }
+                }
             }
         }
         item {

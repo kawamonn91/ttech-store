@@ -3,6 +3,7 @@ package com.ttech.driverecord
 import android.app.Application
 import android.content.Context
 import com.ttech.driverecord.data.DriveRepository
+import com.ttech.driverecord.data.FuelRepository
 import com.ttech.driverecord.data.SettingsStore
 import com.ttech.driverecord.domain.LiveDrive
 import com.ttech.driverecord.map.DriveImages
@@ -32,6 +33,8 @@ class DriveContainer(context: Context) {
     val files = TrackFiles(File(context.filesDir, "drives"))
     val repository = DriveRepository(files)
     val settings = SettingsStore(context)
+    /** 給油の記録。ドライブの記録とは別のフォルダに置く */
+    val fuel = FuelRepository(File(File(context.filesDir, "fuel"), "fuel.json"))
 
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
