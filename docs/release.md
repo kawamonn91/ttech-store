@@ -1,7 +1,7 @@
 # CD（ストアアプリと native-apps のリリース版）
 
 `.github/workflows/release-app.yml`（ジョブ `release`）が、署名済みのリリース版を作って GitHub Releases に置く。
-T-tech Store への公開は、ここで作った APK を手元から `web/scripts/publish-app.mjs` で行う（本番の Supabase と R2 の鍵を GitHub に置かないため）。
+T-tech Store への公開は、登録済みのアプリなら raspi1 が自動で行う（下の「自動公開」）。新しいアプリの初回だけ、手元から `web/scripts/publish-app.mjs` で行う。どちらも、本番の DB と R2 の鍵を GitHub に置かないため。
 Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番サーバーへ自動反映される（手元の `web/scripts/deploy-web.ps1` も利用可）。
 
 ## 動き
@@ -44,7 +44,7 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
    gh run watch "$(gh run list --workflow release-app.yml --limit 1 --json databaseId -q '.[0].databaseId')"
    ```
 
-4. Releases の APK を手元に取り、本番用の Supabase / R2 の環境変数（`NEXT_PUBLIC_SUPABASE_URL`・`SUPABASE_SERVICE_ROLE_KEY`・`R2_*`）を読み込んだうえで `publish-app.mjs` で出す
+4. Releases の APK を手元に取り、本番用の DB / R2 の環境変数（`DATABASE_URL`・`ADMIN_USER_ID`・`R2_*`）を読み込んだうえで `publish-app.mjs` で出す
 
    ```bash
    gh release download weight-log/v2.0.2 -R kawamonn91/ttech-store -p '*.apk' -D "$SP"
@@ -58,6 +58,18 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 1. `native-apps/settings.gradle.kts` に include する
 2. 鍵の証明書の SHA-256 を `release-app.yml` の `case` に足す（`keytool -list -v -keystore <鍵> -alias <別名> -storepass:env 変数名` の `SHA256:` を、`:` を除いて小文字にしたもの）
 3. `bash tools/set-release-secrets.sh <アプリ名>` で鍵を登録する
+4. 最初の版は、上の「新しい版を出す」の 3・4 で手で公開する。`publish-app.mjs` に `--name`・`--short-desc`・`--description`・`--category` を付け、続けて `add-screenshot.mjs` で画像を足す。2 回目の版からは自動公開になる
+
+### 初回の登録を自動にしない理由（2026-12-12 に検討。KC-29）
+
+初回も自動にすることはできるが、今は手で行うままにする。
+
+- 掲載名・説明・分類・スクリーンショット・公開の範囲（`--admin-only`）は、人が決めて目で確かめるもので、自動にしても書く手間は減らない
+- 署名鍵の登録（2・3）は、初回にどのみち手で行う。鍵の取り違えに気づける最後の機会でもある
+- パッケージ名と slug は公開後に変えにくい。誤ってマージしたものが、そのまま公開されるのを防ぐ
+- 新しいアプリは 2026 年 10 月以降で 2 回だけで、減らせるのは 1 回あたり 1 コマンドほど
+
+月に 2〜3 本ほど足すようになったら、掲載文を各アプリのフォルダのファイル（例: `store-listing.json`）に置き、下書きでの登録までを自動にして、公開だけ管理画面で押す形を検討する。
 
 ## 自動公開（2026-12-08〜）
 
