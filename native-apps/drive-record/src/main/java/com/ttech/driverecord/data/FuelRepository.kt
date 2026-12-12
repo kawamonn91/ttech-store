@@ -20,7 +20,8 @@ class FuelRepository(private val file: File) {
         _entries.value = read().sortedByDescending { it.timeMs }
     }
 
-    suspend fun add(entry: FuelEntry) = withContext(Dispatchers.IO) {
+    /** 記録する。同じ id の記録があれば置き換える(編集) */
+    suspend fun save(entry: FuelEntry) = withContext(Dispatchers.IO) {
         write(read().filter { it.id != entry.id } + entry)
         refresh()
     }

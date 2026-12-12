@@ -8,8 +8,8 @@ import org.junit.Test
 
 private const val M_PER_DEG = 111_195.08
 
-private fun fuel(timeMs: Long, liters: Double, price: Double = 170.0) =
-    FuelEntry(id = timeMs.toString(), timeMs = timeMs, liters = liters, pricePerLiter = price)
+private fun fuel(timeMs: Long, liters: Double, price: Double = 170.0, full: Boolean = true) =
+    FuelEntry(id = timeMs.toString(), timeMs = timeMs, liters = liters, pricePerLiter = price, fullTank = full)
 
 private fun drive(id: String, startMs: Long, endMs: Long, distanceM: Double) =
     DriveSummary(id = id, startTimeMs = startMs, endTimeMs = endMs, distanceM = distanceM, finished = true)
@@ -44,6 +44,39 @@ class FuelCalcTest {
     }
 
     @Test
+    fun `継ぎ足しは燃費を出さず、次の満タンにまとめて数える`() {
+        val entries = listOf(fuel(1000, 30.0), fuel(2000, 10.0, price = 180.0, full = false), fuel(3000, 5.0, price = 180.0, full = false), fuel(4000, 35.0, price = 160.0))
+        val list = FuelCalc.intervals(entries) { from, to -> (to - from) * 200.0 } // 1000ms ごとに 200km
+        val (last, second, first) = list
+        // 継ぎ足し: 前回からの距離だけ出す
+        assertEquals(200_000.0, first.distanceM!!, 1e-6)
+        assertNull(first.span)
+        assertNull(first.kmPerLiter)
+        assertNull(second.yenPerKm)
+        // 満タン: 前の満タンから 600km、10 + 5 + 35 = 50L → 12km/L。前回からの距離は 200km のまま
+        assertEquals(200_000.0, last.distanceM!!, 1e-6)
+        assertEquals(FullTankSpan(600_000.0, 50.0, 15 * 180.0 + 35 * 160.0), last.span)
+        assertEquals(12.0, last.kmPerLiter!!, 1e-9)
+        assertEquals(8300.0 / 600.0, last.yenPerKm!!, 1e-9)
+        // 平均も、満タンから満タンまでだけで出す
+        assertEquals(12.0, FuelCalc.averageKmPerLiter(list)!!, 1e-9)
+    }
+
+    @Test
+    fun `前に満タンの記録が無ければ燃費を出さない`() {
+        val list = FuelCalc.intervals(listOf(fuel(1000, 10.0, full = false), fuel(2000, 40.0), fuel(3000, 20.0))) { _, _ -> 100_000.0 }
+        assertNull(list[1].kmPerLiter) // 最初の満タン。前の継ぎ足しからは計算できない
+        assertEquals(100_000.0, list[1].distanceM!!, 1e-6)
+        assertEquals(5.0, list[0].kmPerLiter!!, 1e-9)
+    }
+
+    @Test
+    fun `1_3_0 までの記録は満タンとして読む`() {
+        val old = "[{\"id\":\"1\",\"timeMs\":1,\"liters\":30.0,\"pricePerLiter\":170.0}]"
+        assertEquals(listOf(fuel(1, 30.0)), DriveJson.decodeFromString<List<FuelEntry>>(old))
+    }
+
+    @Test
     fun `平均燃費は2回目以降が無ければ出さない`() {
         assertNull(FuelCalc.averageKmPerLiter(FuelCalc.intervals(listOf(fuel(1, 10.0))) { _, _ -> 0.0 }))
     }
@@ -74,7 +107,7 @@ class FuelCalcTest {
 
     @Test
     fun `保存形式は読み書きで変わらない`() {
-        val e = FuelEntry(id = "1", timeMs = 1, liters = 32.5, pricePerLiter = 168.0, lat = 35.1, lon = 139.2, placeLabel = "会津若松市")
+        val e = FuelEntry(id = "1", timeMs = 1, liters = 32.5, pricePerLiter = 168.0, lat = 35.1, lon = 139.2, placeLabel = "会津若松市", fullTank = false)
         val list = DriveJson.decodeFromString<List<FuelEntry>>(DriveJson.encodeToString(listOf(e)))
         assertEquals(listOf(e), list)
         assertEquals(5460.0, e.totalYen, 1e-9)

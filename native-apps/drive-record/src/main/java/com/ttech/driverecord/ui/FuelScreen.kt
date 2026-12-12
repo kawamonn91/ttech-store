@@ -6,16 +6,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,6 +65,7 @@ fun FuelScreen(container: DriveContainer, onBack: () -> Unit) {
     val entries by container.fuel.entries.collectAsState()
     val drives by container.repository.drives.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<FuelEntry?>(null) }
     var deleteTarget by remember { mutableStateOf<FuelEntry?>(null) }
 
     // 距離は、給油の間に記録したドライブから求める(給油がドライブの途中なら、点を読んで按分する)
@@ -89,24 +96,33 @@ fun FuelScreen(container: DriveContainer, onBack: () -> Unit) {
                 item {
                     Text(
                         "まだ給油の記録がありません。給油したら「給油を記録する」から、入れた量と1Lあたりの値段を記録してください。" +
-                            "2回目の給油から、前回からの走行距離と燃費を計算します。",
+                            "2回目の満タンの給油から、走行距離と燃費を計算します。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
                 }
             } else {
-                val list = computed?.intervals ?: entries.map { FuelInterval(it, null, null) }
-                items(list, key = { it.entry.id }) { FuelCard(it, onDelete = { deleteTarget = it.entry }) }
+                val list = computed?.intervals ?: entries.map { FuelInterval(it, null, null, null) }
+                items(list, key = { it.entry.id }) { FuelCard(it, onEdit = { editTarget = it.entry }, onDelete = { deleteTarget = it.entry }) }
             }
         }
     }
 
     if (showAdd) {
-        AddFuelDialog(
+        FuelDialog(
             container = container,
-            onSave = { scope.launch { container.fuel.add(it) } },
+            editing = null,
+            onSave = { scope.launch { container.fuel.save(it) } },
             onDismiss = { showAdd = false },
+        )
+    }
+    editTarget?.let { target ->
+        FuelDialog(
+            container = container,
+            editing = target,
+            onSave = { scope.launch { container.fuel.save(it) } },
+            onDismiss = { editTarget = null },
         )
     }
     deleteTarget?.let { target ->
@@ -140,7 +156,7 @@ private fun SummaryCard(entries: List<FuelEntry>, view: FuelView?, onAdd: () -> 
                 }
                 Text(
                     "前回の給油: ${Format.dateTime(entries.first().timeMs)}。距離は記録したドライブの合計で、記録していない運転は含みません。" +
-                        "燃費は満タンまで入れたときの計算(前回からの距離 ÷ 今回入れた量)です。",
+                        "燃費は、満タンから次の満タンまでの距離を、その間に入れた量で割って計算します。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -154,7 +170,7 @@ private fun SummaryCard(entries: List<FuelEntry>, view: FuelView?, onAdd: () -> 
 }
 
 @Composable
-private fun FuelCard(item: FuelInterval, onDelete: () -> Unit) {
+private fun FuelCard(item: FuelInterval, onEdit: () -> Unit, onDelete: () -> Unit) {
     val e = item.entry
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -167,6 +183,7 @@ private fun FuelCard(item: FuelInterval, onDelete: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "編集") }
                 IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "削除") }
             }
             Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -175,29 +192,46 @@ private fun FuelCard(item: FuelInterval, onDelete: () -> Unit) {
                     StatTile("単価", "${number(e.pricePerLiter, 1)} 円/L", Modifier.weight(1f))
                     StatTile("金額", yen(e.totalYen), Modifier.weight(1f))
                 }
-                if (item.previous == null) {
-                    Text("最初の給油です。燃費は次の給油から計算します。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
+                if (item.previous != null) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         StatTile("前回から", item.distanceM?.let { Format.distance(it) } ?: "-", Modifier.weight(1f))
                         StatTile("燃費", item.kmPerLiter?.let { kmPerL(it) } ?: "-", Modifier.weight(1f))
                         StatTile("1kmあたり", item.yenPerKm?.let { "${number(it, 1)} 円" } ?: "-", Modifier.weight(1f))
                     }
                 }
+                fuelNote(item)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
 }
 
-/** 給油を記録するダイアログ。開いたときに現在地を取りに行き、場所として残す */
+/** 燃費が出ない・まとめて計算した理由の説明。ふつうの満タンの給油では null */
+private fun fuelNote(item: FuelInterval): String? {
+    val span = item.span
+    return when {
+        !item.entry.fullTank -> "継ぎ足しの給油です。次に満タンにしたときに、まとめて燃費を計算します。"
+        span == null -> "最初の満タンの給油です。燃費は次の満タンの給油から計算します。"
+        span.liters > item.entry.liters -> "燃費は、前の満タンからの ${Format.distance(span.distanceM)} と、継ぎ足しを合わせた ${liters(span.liters)} で計算しています。"
+        else -> null
+    }
+}
+
+/**
+ * 給油を記録・編集するダイアログ。
+ * 新しく記録するときは、開いたときに現在地を取りに行き、場所として残す。編集([editing])では、日時と場所は変えない
+ */
 @Composable
-private fun AddFuelDialog(container: DriveContainer, onSave: (FuelEntry) -> Unit, onDismiss: () -> Unit) {
+private fun FuelDialog(container: DriveContainer, editing: FuelEntry?, onSave: (FuelEntry) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var litersText by remember { mutableStateOf("") }
-    var priceText by remember { mutableStateOf(container.fuel.entries.value.firstOrNull()?.pricePerLiter?.let { number(it, 1) } ?: "") }
+    var litersText by remember { mutableStateOf(editing?.liters?.let { editable(it) } ?: "") }
+    var priceText by remember { mutableStateOf(editing?.pricePerLiter?.let { editable(it) } ?: container.fuel.entries.value.firstOrNull()?.pricePerLiter?.let { number(it, 1) } ?: "") }
+    var fullTank by remember { mutableStateOf(editing?.fullTank ?: true) }
     var place by remember { mutableStateOf<PlaceState>(PlaceState.Loading) }
 
     LaunchedEffect(Unit) {
+        if (editing != null) return@LaunchedEffect
         val loc = CurrentLocation.get(context)
         place = if (loc == null) PlaceState.None else {
             val found = PlaceState.Found(loc.latitude, loc.longitude, null)
@@ -212,9 +246,9 @@ private fun AddFuelDialog(container: DriveContainer, onSave: (FuelEntry) -> Unit
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("給油を記録する") },
+        title = { Text(if (editing == null) "給油を記録する" else "給油の記録を編集") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = litersText,
                     onValueChange = { litersText = it },
@@ -232,8 +266,24 @@ private fun AddFuelDialog(container: DriveContainer, onSave: (FuelEntry) -> Unit
                 if (liters != null && price != null) {
                     Text("金額: ${yen(liters * price)}", style = MaterialTheme.typography.bodyMedium)
                 }
+                Row(
+                    Modifier.fillMaxWidth().toggleable(value = fullTank, role = Role.Checkbox, onValueChange = { fullTank = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = fullTank, onCheckedChange = null, modifier = Modifier.padding(vertical = 12.dp))
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text("満タンまで入れた", style = MaterialTheme.typography.bodyLarge)
+                        if (!fullTank) {
+                            Text(
+                                "継ぎ足しとして記録し、次の満タンのときにまとめて燃費を計算します",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 Text(
-                    when (val p = place) {
+                    if (editing != null) "${Format.dateTime(editing.timeMs)} の給油。日時と場所は変わりません" else when (val p = place) {
                         PlaceState.Loading -> "場所: 現在地を取得しています…"
                         PlaceState.None -> "場所: 現在地を取得できませんでした(位置情報の許可とGPSを確認してください)。場所なしで記録します"
                         is PlaceState.Found -> "場所: ${p.label ?: Format.coords(p.lat, p.lon)}"
@@ -247,12 +297,21 @@ private fun AddFuelDialog(container: DriveContainer, onSave: (FuelEntry) -> Unit
             Button(
                 enabled = valid,
                 onClick = {
-                    val now = System.currentTimeMillis()
-                    val p = place as? PlaceState.Found
-                    onSave(FuelEntry(id = now.toString(), timeMs = now, liters = liters!!, pricePerLiter = price!!, lat = p?.lat, lon = p?.lon, placeLabel = p?.label))
+                    if (editing != null) {
+                        onSave(editing.copy(liters = liters!!, pricePerLiter = price!!, fullTank = fullTank))
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val p = place as? PlaceState.Found
+                        onSave(
+                            FuelEntry(
+                                id = now.toString(), timeMs = now, liters = liters!!, pricePerLiter = price!!,
+                                lat = p?.lat, lon = p?.lon, placeLabel = p?.label, fullTank = fullTank,
+                            ),
+                        )
+                    }
                     onDismiss()
                 },
-            ) { Text("記録する") }
+            ) { Text(if (editing == null) "記録する" else "保存する") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("キャンセル") } },
     )
@@ -270,6 +329,9 @@ private fun parse(text: String): Double? =
         .map { c -> if (c in '０'..'９') '0' + (c - '０') else if (c == '．' || c == ',') '.' else c }
         .joinToString("")
         .toDoubleOrNull()
+
+/** 編集の欄に出す形。丸めずに、記録した値をそのまま出す(168.0 → 168) */
+private fun editable(v: Double): String = v.toBigDecimal().stripTrailingZeros().toPlainString()
 
 private fun number(v: Double, digits: Int): String = String.format(Locale.JAPAN, "%.${digits}f", v)
 private fun liters(v: Double): String = "${number(v, 2)} L"
