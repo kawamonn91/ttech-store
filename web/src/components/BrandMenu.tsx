@@ -10,7 +10,7 @@ import { BrandSeal } from "@/components/BrandSeal";
 const OTHER_SITES = [
   { href: "https://www.kawamonn.com/", name: "T-tech のトップ", note: "サービスの一覧" },
   { href: "https://storage.kawamonn.com/", name: "UoA Online ストレージ", note: "ファイルと SSH 端末" },
-  { href: "https://labs.kawamonn.com/", name: "UoA Online 学習", note: "ネットワークとセキュリティの教材" },
+  { href: "https://labs.kawamonn.com/", name: "UoA Online 学習", note: "ネットワークからプログラミングまでの教材" },
 ];
 
 export function BrandMenu() {
