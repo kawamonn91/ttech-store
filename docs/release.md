@@ -1,4 +1,8 @@
-# CD（ストアアプリと native-apps のリリース版）
+# CD（ストアアプリと管理アプリのリリース版）
+
+> 配布アプリ（小さなアプリ・pocket-dev・あおいろ帳簿など）は 2026-12-15 にそれぞれのリポジトリへ移した。
+> 小さなアプリは `kawamonn91/ttech-apps`（同じ仕組みの `release-app.yml`・`auto-release.yml` がある）、pocket-dev は `kawamonn91/pocket-dev`（`android/v*` のタグ）。
+> それらの Release も、下の「自動公開」で raspi1 がストアへ公開する（`auto-publish-apps.sh` の `AUTO_PUBLISH_REPOS`）。
 
 `.github/workflows/release-app.yml`（ジョブ `release`）が、署名済みのリリース版を作って GitHub Releases に置く。
 T-tech Store への公開は、登録済みのアプリなら raspi1 が自動で行う（下の「自動公開」）。新しいアプリの初回だけ、手元から `web/scripts/publish-app.mjs` で行う。どちらも、本番の DB と R2 の鍵を GitHub に置かないため。
@@ -6,12 +10,12 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 
 ## 動き
 
-`アプリ名/v版` のタグを push すると動く。アプリ名は `store-app`、または `native-apps/settings.gradle.kts` に include したモジュール名。
+`アプリ名/v版` のタグを push すると動く。アプリ名は `store-app` か `ttech-admin`（管理アプリ、`admin-app/`）。
 
 | タグの例 | 作るもの |
 | --- | --- |
 | `store-app/v0.6.5` | ストアアプリ（`ttech-store-0.6.5.apk`） |
-| `weight-log/v2.0.2` | native-apps の weight-log（`weight-log-2.0.2.apk`） |
+| `ttech-admin/v1.2.0` | 管理アプリ（`ttech-admin-1.2.0.apk`） |
 
 1. タグの版が、そのアプリの `build.gradle.kts` の `versionName` と合っているか確かめる
 2. GitHub Secrets の `SIGNING_<アプリ名>`（大文字にして `-` を `_` に。`store-app` → `SIGNING_STORE_APP`）から、鍵の束をアプリのフォルダに展開する
@@ -19,17 +23,16 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 4. `apksigner` で署名を確かめる。証明書の SHA-256 が、ストアに出している版と同じか（ワークフローに書いてある値）も見る
 5. APK と `SHA256SUMS` を GitHub Releases に置く（リリースの名前はタグと同じ）
 
-手で動かす（`gh workflow run release-app.yml -f app=weight-log`）と、4 までを行ってリリースは作らない（CD の動作確認用）。
+手で動かす（`gh workflow run release-app.yml -f app=ttech-admin`）と、4 までを行ってリリースは作らない（CD の動作確認用）。
 
 ## GitHub Secrets
 
 アプリごとに 1 つ。中身は、そのアプリのフォルダの次のファイルを tar.gz にまとめて base64 にしたもの。
 
 - `keystore.properties` と、そこに書いた署名鍵（`*.jks`）
-- pocket-dev は `google-oauth.properties`（Drive のログイン）も
 - store-app は `googleWebClientId` だけを書いた `local.properties`（Google ログイン）も
 
-登録（し直し）は `bash tools/set-release-secrets.sh`（全部）か `bash tools/set-release-secrets.sh weight-log`（指定したものだけ）。
+登録（し直し）は `bash tools/set-release-secrets.sh`（全部）か `bash tools/set-release-secrets.sh ttech-admin`（指定したものだけ）。
 手元のファイルから読み、値をコマンドの引数に出さずに標準入力から `gh secret set` に渡す。
 
 ## 新しい版を出す
@@ -40,25 +43,23 @@ Web（store.kawamonn.com）は対象外で、`main` へのマージ後に本番�
 
    ```bash
    git switch main && git pull --ff-only
-   git tag weight-log/v2.0.2 && git push origin weight-log/v2.0.2
+   git tag ttech-admin/v1.2.0 && git push origin ttech-admin/v1.2.0
    gh run watch "$(gh run list --workflow release-app.yml --limit 1 --json databaseId -q '.[0].databaseId')"
    ```
 
 4. Releases の APK を手元に取り、本番用の DB / R2 の環境変数（`DATABASE_URL`・`ADMIN_USER_ID`・`R2_*`）を読み込んだうえで `publish-app.mjs` で出す
 
    ```bash
-   gh release download weight-log/v2.0.2 -R kawamonn91/ttech-store -p '*.apk' -D "$SP"
+   gh release download ttech-admin/v1.2.0 -R kawamonn91/ttech-store -p '*.apk' -D "$SP"
    cd web
    # 本番の環境変数を現在のシェルへ読み込んでから実行する
-   node scripts/publish-app.mjs --apk "$SP/weight-log-2.0.2.apk" --notes "…" --publish
+   node scripts/publish-app.mjs --apk "$SP/ttech-admin-1.2.0.apk" --notes "…" --publish
    ```
 
 ## アプリを足したとき
 
-1. `native-apps/settings.gradle.kts` に include する
-2. 鍵の証明書の SHA-256 を `release-app.yml` の `case` に足す（`keytool -list -v -keystore <鍵> -alias <別名> -storepass:env 変数名` の `SHA256:` を、`:` を除いて小文字にしたもの）
-3. `bash tools/set-release-secrets.sh <アプリ名>` で鍵を登録する
-4. 最初の版は、上の「新しい版を出す」の 3・4 で手で公開する。`publish-app.mjs` に `--name`・`--short-desc`・`--description`・`--category` を付け、続けて `add-screenshot.mjs` で画像を足す。2 回目の版からは自動公開になる
+配布アプリはこのリポジトリには足さない。小さなアプリは `kawamonn91/ttech-apps` の AGENTS.md の手順で足す。
+どのリポジトリでも、最初の版は上の「新しい版を出す」の 4 のように手元の `publish-app.mjs` で公開する。`publish-app.mjs` に `--name`・`--short-desc`・`--description`・`--category` を付け、続けて `add-screenshot.mjs` で画像を足す。2 回目の版からは自動公開になる
 
 ### 初回の登録を自動にしない理由（2026-12-12 に検討。KC-29）
 

@@ -80,9 +80,7 @@ jobs:
           while IFS= read -r f; do
             case "$f" in
               store-app/app/build.gradle.kts) app=store-app ;;
-              native-apps/*/build.gradle.kts)
-                app="$(cut -d/ -f2 <<< "$f")"
-                git show "$merge:native-apps/settings.gradle.kts" | grep -qx "include(\":$app\")" || continue ;;
+              admin-app/app/build.gradle.kts) app=ttech-admin ;;
               *) continue ;;
             esac
             old="$(code_at "$parent" "$f")"

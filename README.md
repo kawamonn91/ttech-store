@@ -7,7 +7,7 @@ T-tech のAndroidアプリを配布するストア。Webサイト(`store.kawamon
 web/            Next.js (App Router) — 公開サイト・管理コンソール・API(/api/v1)
                   web/public/policies/ … ストア掲載アプリのプライバシーポリシー
 store-app/      Kotlin + Jetpack Compose — ストアアプリ(com.kawamonn.store)
-native-apps/    ストアで配布するアプリのソース(Kotlin)。各フォルダが1アプリ
+admin-app/      Kotlin — 管理アプリ(com.ttech.admin)。配布アプリのソースは kawamonn91/ttech-apps などアプリのリポジトリ
 db/             DB(PostgreSQL)のマイグレーション・seed・pgTAP・手元の DB のコンテナ
 workers/scan/   APK検査(署名・パッケージ情報・ウイルススキャン)。GitHub Actionsから実行
 tools/          モックAPIなどの開発用ツール
