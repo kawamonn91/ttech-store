@@ -4,6 +4,8 @@ import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { audit } from "@/lib/moderation";
+import { env } from "@/lib/env";
+import { notifyDeveloperManualRelease } from "@/lib/notify";
 
 const Body = z.object({ action: z.enum(["publish", "reject", "unpublish"]) });
 
@@ -39,7 +41,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           "app_releases.id",
           "app_releases.status",
           "app_releases.app_id",
-          jsonObjectFrom(eb.selectFrom("apps").select("apps.status").whereRef("apps.id", "=", "app_releases.app_id")).as("apps"),
+          "app_releases.version_name",
+          "app_releases.version_code",
+          jsonObjectFrom(
+            eb
+              .selectFrom("apps")
+              .select(["apps.status", "apps.name", "apps.package_name", "apps.developer_id"])
+              .whereRef("apps.id", "=", "app_releases.app_id"),
+          ).as("apps"),
         ])
         .where("app_releases.id", "=", id)
         .executeTakeFirst();
@@ -77,10 +86,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
       }
 
-      return { appId: release.app_id, from: release.status };
+      let contactEmail: string | null = null;
+      if ((action === "publish" || action === "reject") && app?.developer_id) {
+        const dev = await trx
+          .selectFrom("developers")
+          .select(["contact_email"])
+          .where("user_id", "=", app.developer_id)
+          .executeTakeFirst();
+        contactEmail = dev?.contact_email ?? null;
+      }
+
+      return {
+        appId: release.app_id,
+        from: release.status,
+        versionName: release.version_name ?? null,
+        versionCode: release.version_code ?? null,
+        appName: app?.name ?? "",
+        packageName: app?.package_name ?? "",
+        contactEmail,
+      };
     });
 
     await audit(auth.admin, `release.${action}`, "app_release", id, { app_id: outcome.appId, from: outcome.from });
+    if (action === "publish" || action === "reject") {
+      await notifyDeveloperManualRelease(outcome.contactEmail, {
+        appId: outcome.appId,
+        appName: outcome.appName,
+        packageName: outcome.packageName,
+        versionName: outcome.versionName,
+        versionCode: outcome.versionCode,
+        action,
+        siteUrl: env.siteUrl(),
+      });
+    }
     return jsonOk({ ok: true });
   } catch (e) {
     if (e instanceof ReleaseDecisionError) return jsonError(e.message, e.status);
