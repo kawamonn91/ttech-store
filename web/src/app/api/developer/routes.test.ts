@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pgError, installFakeDb, type FakeDbCall } from "@/lib/testing/fake-db";
+import { fakeLegacy as fakes, isCountQuery as isCount, type FakeDbCall } from "@/lib/testing/fake-db";
 
 // ---- 認証(セッション)・R2・GitHub・メールは差し替える。判定・検証・DB操作は本物のコードを通す
 const state = vi.hoisted(() => ({ auth: null as null | { user: unknown; developer?: unknown } }));
@@ -31,27 +31,11 @@ const USER = { id: "11111111-1111-1111-1111-111111111111", email: "kei@example.c
 const APP_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const REL_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 
-/** 結果の書き方は以前(supabase-js)の { data, error, count } のまま。error は pg のエラーとして投げる */
-type Spec = { data?: unknown; error?: { message: string; code?: string } | null; count?: number } | ((c: FakeDbCall) => Spec);
-function fakes(options: { results?: Record<string, Spec> } = {}) {
-  const toDb = (spec: Spec) => (call: FakeDbCall) => {
-    const r = typeof spec === "function" ? spec(call) : spec;
-    if (typeof r === "function") return undefined;
-    if (r?.error) throw pgError(r.error.code ?? "XX000", r.error.message);
-    if (r && r.count !== undefined && !("data" in r)) return { count: r.count };
-    return r?.data ?? undefined;
-  };
-  const db = installFakeDb({ results: Object.fromEntries(Object.entries(options.results ?? {}).map(([k, v]) => [k, toDb(v)])) });
-  return { callsTo: db.callsTo };
-}
-
 function login(_fake: ReturnType<typeof fakes>, over: { user?: object } = {}) {
   state.auth = { user: { ...USER, ...over.user }, developer: { name: "ケイ", status: "approved", review_mode: "auto" } };
 }
 const json = (body: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-/** 件数の問い合わせ(select に式の関数を渡している) */
-const isCount = (c: FakeDbCall) => c.chain.some(([m, a]) => m === "select" && typeof a[0] === "function");
 
 const OWN_APP = { id: APP_ID, slug: "kei", name: "ケイ", package_name: "jp.kei.app", status: "draft", developer_id: USER.id };
 

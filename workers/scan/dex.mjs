@@ -186,7 +186,10 @@ export async function runDexdump(dexdumpPath, dexFile, { timeoutMs = 5 * 60 * 10
     if (stderr.length < 2000) stderr += d;
   });
   const timer = setTimeout(() => child.kill(), timeoutMs);
-  const exit = new Promise((resolve) => child.on("close", resolve));
+  const exit = new Promise((resolve, reject) => {
+    child.on("close", resolve);
+    child.on("error", reject);
+  });
   try {
     const facts = await collectDexFacts(createInterface({ input: child.stdout, crlfDelay: Infinity }));
     const code = await exit;

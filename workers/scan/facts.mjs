@@ -9,7 +9,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,6 +114,9 @@ function extractDex(apkPath, names) {
       out.push(file);
     }
     return { dir, files: out };
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
   } finally {
     zip.close();
   }

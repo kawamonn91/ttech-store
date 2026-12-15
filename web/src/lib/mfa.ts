@@ -54,10 +54,11 @@ export async function startEnrollment(userId: string, email: string): Promise<{ 
   await withDb(async (trx) => {
     const current = await trx.selectFrom("mfa_totp").select("verified_at").where("user_id", "=", userId).executeTakeFirst();
     if (current?.verified_at) throw new Error("2段階認証は登録済みです");
+    const ciphertext = encryptSecret(secret);
     await trx
       .insertInto("mfa_totp")
-      .values({ user_id: userId, secret_ciphertext: encryptSecret(secret) })
-      .onConflict((oc) => oc.column("user_id").doUpdateSet({ secret_ciphertext: encryptSecret(secret), verified_at: null, last_used_step: null, created_at: new Date().toISOString() }))
+      .values({ user_id: userId, secret_ciphertext: ciphertext })
+      .onConflict((oc) => oc.column("user_id").doUpdateSet({ secret_ciphertext: ciphertext, verified_at: null, last_used_step: null, created_at: new Date().toISOString() }))
       .execute();
   });
   const uri = generateURI({ issuer: ISSUER, label: email, secret });

@@ -5,7 +5,7 @@ import { internalError, jsonError, jsonOk } from "@/lib/http";
 
 /**
  * ストアアプリのアカウント画面の読み取りを1回にまとめたもの(Bearer 必須)。
- * 形は、アプリがこれまで PostgREST に送っていた3つの読み取りと同じ(snake_case・同じ入れ子)。中身は asUser なので RLS がそのまま効く。
+ * 形は、アプリがこれまで使っていた3つの読み取りと同じ(snake_case・同じ入れ子)。権限は user.id で絞り込んで検証する。
  *  - role: profiles の自分の role
  *  - apps: 自分が開発者のアプリと、そのリリース(どちらも新しいものから)
  *  - pending_releases: 承認待ちのリリース(管理者のときだけ。それ以外は [])

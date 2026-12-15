@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { evaluatePolicy, FactsSchema, SignatureFactsSchema, type Finding, type PolicyVerdict } from "./policy";
+import { decideScan as decideScanCore, rejectedColumns as rejectedColumnsCore } from "./scan-core.mjs";
 
 /** APK検査ワークフロー(workers/scan/inspect.mjs)が送ってくる結果 */
 export const ScanResultSchema = z.object({
@@ -42,9 +43,8 @@ export function verifySignature(secret: string, rawBody: string, signature: stri
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-/** 却下したときに app_releases に書く列。理由は管理画面に出せるよう scan_result.error に残す */
 export function rejectedColumns(result: ScanResult, reason: string): Record<string, unknown> {
-  return { scan_result: { ...result, error: reason } };
+  return rejectedColumnsCore(result, reason);
 }
 
 export interface ScanDecision {
@@ -62,38 +62,7 @@ export function decideScan(
   result: ScanResult,
   app: { package_name: string; signing_cert_sha256: string | null },
 ): ScanDecision {
-  const reject = (reason: string): ScanDecision => ({ status: "rejected", reason, columns: rejectedColumns(result, reason) });
-
-  if (result.error) return reject(result.error);
-  if (!result.sha256 || !result.signingCertSha256 || !result.versionCode || !result.packageName) {
-    return reject("APKから必要な情報を読み取れませんでした");
-  }
-  if (result.signerCount !== undefined && result.signerCount !== 1) {
-    return reject("署名者が1つでないAPKは対応していません");
-  }
-  if (result.packageName !== app.package_name) {
-    return reject(`パッケージ名がアプリの登録内容と一致しません (${result.packageName} ≠ ${app.package_name})`);
-  }
-  if (app.signing_cert_sha256 && app.signing_cert_sha256 !== result.signingCertSha256) {
-    return reject("署名鍵が既存のアプリと一致しません");
-  }
-  if (result.virusTotal?.status === "flagged") {
-    return reject("ウイルススキャンで検出されました");
-  }
-  return {
-    status: "scanned",
-    columns: {
-      scan_result: result,
-      version_name: result.versionName ?? String(result.versionCode),
-      version_code: result.versionCode,
-      apk_size: result.apkSize ?? null,
-      sha256: result.sha256,
-      signing_cert_sha256: result.signingCertSha256,
-      min_sdk: result.minSdk ?? null,
-      target_sdk: result.targetSdk ?? null,
-      permissions: result.permissions,
-    },
-  };
+  return decideScanCore(result, app) as ScanDecision;
 }
 
 // ---------------------------------------------------------------- 自動承認

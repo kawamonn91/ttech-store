@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DEVELOPER_LIMITS } from "@/lib/app-rules";
+import { callApi } from "@/lib/client-api";
 
 // 大きさの上限は開発者と同じ(サーバーでも確かめる)
 const MAX_BYTES = DEVELOPER_LIMITS.maxImageBytes;
@@ -21,15 +22,6 @@ export function MediaManager({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** サーバーの応答が失敗なら、その文言で例外にする */
-  async function call(init: RequestInit) {
-    const res = await fetch(`/api/admin/apps/${appId}/media`, init);
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(body?.error ?? "保存に失敗しました");
-    }
-  }
-
   async function upload(file: File, kind: "icon" | "screenshot") {
     setError(null);
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return setError("PNG / JPEG / WebP の画像を選んでください");
@@ -39,10 +31,9 @@ export function MediaManager({
       const form = new FormData();
       form.set("kind", kind);
       form.set("file", file);
-      await call({ method: "POST", body: form });
+      const res = await callApi(`/api/admin/apps/${appId}/media`, { method: "POST", body: form, fallbackError: "保存に失敗しました" });
+      if (!res.ok) return setError(res.error);
       router.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "アップロードに失敗しました");
     } finally {
       setBusy(false);
     }
@@ -50,12 +41,14 @@ export function MediaManager({
 
   async function remove(path: string) {
     setError(null);
+    setBusy(true);
     try {
-      await call({ method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "削除に失敗しました");
+      const res = await callApi(`/api/admin/apps/${appId}/media`, { method: "DELETE", json: { path }, fallbackError: "削除に失敗しました" });
+      if (!res.ok) return setError(res.error);
+      router.refresh();
+    } finally {
+      setBusy(false);
     }
-    router.refresh();
   }
 
   const pick = "cursor-pointer rounded-full border border-border bg-surface px-4 py-1.5 text-sm font-semibold";
@@ -70,7 +63,17 @@ export function MediaManager({
         )}
         <label className={pick}>
           アイコンを選ぶ(512×512 推奨)
-          <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "icon")} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void upload(file, "icon");
+            }}
+          />
         </label>
       </div>
 
@@ -91,7 +94,17 @@ export function MediaManager({
       </div>
       <label className={pick + " inline-block"}>
         スクリーンショットを追加(最大8枚)
-        <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "screenshot")} />
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void upload(file, "screenshot");
+          }}
+        />
       </label>
       {busy && <p className="text-sm text-muted">アップロード中…</p>}
       {error && <p className="text-sm text-danger">{error}</p>}

@@ -128,14 +128,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
-      # ci.yml と同じ理由で、素の sdkmanager を使い、android-37 の別名フォルダを作る
-      - name: Android SDK (compileSdk 37) の準備
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
-          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
-            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
-          fi
+      - uses: ./.github/actions/setup-android-sdk
 
       # アプリの鍵の束（keystore.properties・署名鍵、アプリによってはログインの設定）を、アプリのフォルダに展開する。
       # 束は tools/set-release-secrets.sh が作る（ログに出さない。終わったら消す）

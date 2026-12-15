@@ -35,22 +35,13 @@ import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
 import { R2 } from "./lib/r2.mjs";
 import { closeDb, withService } from "./lib/db.mjs";
 import { appByPackage, categoryIdBySlug, ensureDeveloper, insertRow, updateRow } from "./lib/store-db.mjs";
+import { decideScan } from "../src/lib/scan-core.mjs";
+import { slugFromPackage } from "../src/lib/slug-core.mjs";
 
-/**
- * よくある語だけのセグメントは避け、パッケージ名から「そのアプリらしい」部分をスラッグ案として拾う
- * (Web 側は web/src/lib/app-rules.ts の slugFromPackage。TypeScript を直接 import できないための重複)
- */
+export { decideScan };
+
 function suggestSlug(packageName) {
-  const generic = new Set(["app", "android", "mobile", "client", "www", "com", "co", "jp", "org", "net", "io"]);
-  const parts = packageName.split(".").filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const seg = parts[i]
-      .toLowerCase()
-      .replace(/[_\s]+/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
-    if (seg && !generic.has(seg)) return seg;
-  }
-  return parts.at(-1)?.toLowerCase() ?? "app";
+  return slugFromPackage(packageName) ?? (packageName.split(".").at(-1)?.toLowerCase() || "app");
 }
 
 /**
@@ -67,41 +58,6 @@ export async function inspectionFromFile(apkPath, jsonPath, { hash = sha256, vt 
   }
   const scanned = await vt(actual, apkPath, size, env.VT_API_KEY).catch(() => ({ status: "skipped" }));
   return { ...pre, virusTotal: scanned };
-}
-
-/** web/src/lib/scan.ts の decideScan と同じ判定(ロジックを変えたら両方直すこと) */
-export function decideScan(result, app) {
-  const reject = (reason) => ({ status: "rejected", reason, columns: { scan_result: { ...result, error: reason } } });
-
-  if (result.error) return reject(result.error);
-  if (!result.sha256 || !result.signingCertSha256 || !result.versionCode || !result.packageName) {
-    return reject("APKから必要な情報を読み取れませんでした");
-  }
-  if (result.signerCount !== undefined && result.signerCount !== 1) {
-    return reject("署名者が1つでないAPKは対応していません");
-  }
-  if (result.packageName !== app.package_name) {
-    return reject(`パッケージ名がアプリの登録内容と一致しません (${result.packageName} ≠ ${app.package_name})`);
-  }
-  if (app.signing_cert_sha256 && app.signing_cert_sha256 !== result.signingCertSha256) {
-    return reject("署名鍵が既存のアプリと一致しません");
-  }
-  if (result.virusTotal?.status === "flagged") return reject("ウイルススキャンで検出されました");
-
-  return {
-    status: "scanned",
-    columns: {
-      scan_result: result,
-      version_name: result.versionName ?? String(result.versionCode),
-      version_code: result.versionCode,
-      apk_size: result.apkSize ?? null,
-      sha256: result.sha256,
-      signing_cert_sha256: result.signingCertSha256,
-      min_sdk: result.minSdk ?? null,
-      target_sdk: result.targetSdk ?? null,
-      permissions: result.permissions,
-    },
-  };
 }
 
 async function main() {
@@ -178,7 +134,7 @@ async function main() {
   await withService((c) => updateRow(c, "app_releases", { id: releaseId }, { status: "published", reviewed_by: adminUserId })).catch((e) => {
     throw new Error(`公開に失敗しました(署名鍵の不一致など): ${e.message}`);
   });
-  if (app.status !== "published") {
+  if (app.status !== "published" && app.status !== "suspended") {
     await withService((c) => updateRow(c, "apps", { id: app.id }, { status: "published" }));
   }
   console.log(`公開しました: ${siteUrl}/apps/${app.slug}`);

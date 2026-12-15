@@ -23,12 +23,15 @@ async function main() {
 
   const r2 = new R2(process.env);
   const app = await withService((c) => appBySlug(c, slug, ["id", "name", "screenshots"]));
+  const existing = app.screenshots ?? [];
+  if (!args.reset && existing.length >= MAX_SCREENSHOTS) {
+    throw new Error(`スクリーンショットは最大 ${MAX_SCREENSHOTS} 枚までです（--reset で差し替え）`);
+  }
 
   const objectPath = `${app.id}/screenshot-${Date.now()}.png`;
   await r2.put(mediaKey("app-media", objectPath), readFileSync(path.resolve(imagePath)), "image/png");
 
-  const existing = app.screenshots ?? [];
-  const shots = [...(args.reset ? [] : existing), objectPath].slice(0, MAX_SCREENSHOTS);
+  const shots = [...(args.reset ? [] : existing), objectPath];
   await withService((c) => updateRow(c, "apps", { id: app.id }, { screenshots: shots }));
   if (args.reset && existing.length > 0) {
     for (const old of existing) await r2.delete(mediaKey("app-media", old));

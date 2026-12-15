@@ -20,12 +20,15 @@ async function main() {
   const size = Number(args.size ?? 512);
 
   const r2 = new R2(process.env);
-  const app = await withService((c) => appBySlug(c, slug));
+  const app = await withService((c) => appBySlug(c, slug, ["id", "name", "icon_path"]));
 
   const png = await sharp(readFileSync(path.resolve(svgPath))).resize(size, size).png().toBuffer();
   const objectPath = `${app.id}/icon-${Date.now()}.png`;
   await r2.put(mediaKey("app-media", objectPath), png, "image/png");
   await withService((c) => updateRow(c, "apps", { id: app.id }, { icon_path: objectPath }));
+  if (app.icon_path && app.icon_path !== objectPath) {
+    await r2.delete(mediaKey("app-media", app.icon_path));
+  }
 
   console.log(`アイコンを設定しました: ${app.name} -> ${objectPath}`);
 }

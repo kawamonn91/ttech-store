@@ -311,12 +311,13 @@ export async function listReports(opts: { openOnly: boolean; limit?: number }): 
 
 /** 写真の署名付き URL(R2)。R2 に無い写真は URL を付けない */
 async function signedPhotoUrls(paths: string[]): Promise<Map<string, string>> {
-  const urls = new Map<string, string>();
-  for (const path of paths) {
-    const key = mediaKey("diary-media", path);
-    if (await headObject(key)) urls.set(path, await presignDownload(key, PHOTO_URL_TTL_SECONDS));
-  }
-  return urls;
+  const entries = await Promise.all(
+    paths.map(async (path) => {
+      const key = mediaKey("diary-media", path);
+      return (await headObject(key)) ? ([path, await presignDownload(key, PHOTO_URL_TTL_SECONDS)] as const) : null;
+    }),
+  );
+  return new Map(entries.filter((e): e is readonly [string, string] => e !== null));
 }
 
 export interface DiaryEntryDto {

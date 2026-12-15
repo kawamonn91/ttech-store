@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin";
 import { addAppMedia, removeScreenshot } from "@/lib/app-media";
+import { DEVELOPER_LIMITS } from "@/lib/app-rules";
 import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 
@@ -20,6 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const kind = form?.get("kind");
   const file = form?.get("file");
   if ((kind !== "icon" && kind !== "screenshot") || !(file instanceof File)) return jsonError("リクエストが不正です", 400);
+  if (file.size > DEVELOPER_LIMITS.maxImageBytes) return jsonError("画像は3MB以下にしてください", 400);
 
   try {
     const result = await withDb(async (trx) => {

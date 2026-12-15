@@ -1,5 +1,7 @@
+import type { SelectQueryBuilder } from "kysely";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { withDb, clampPage, type Db } from "./db";
+import type { DB } from "./db/schema";
 import {
   mediaUrl,
   toDetail,
@@ -84,21 +86,19 @@ export async function listApps(opts: ListOptions = {}): Promise<{ items: AppSumm
     }
     const q = opts.q ? sanitizeQuery(opts.q) : "";
 
-    let query = appQuery(trx).where("apps.status", "=", "published").where("apps.admin_only", "=", false);
-    let countQuery = trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")).where("apps.status", "=", "published").where("apps.admin_only", "=", false);
-    if (categoryId !== undefined) {
-      query = query.where("apps.category_id", "=", categoryId);
-      countQuery = countQuery.where("apps.category_id", "=", categoryId);
-    }
-    if (opts.featured) {
-      query = query.where("apps.featured", "=", true);
-      countQuery = countQuery.where("apps.featured", "=", true);
-    }
-    if (q) {
-      const pattern = `%${q}%`;
-      query = query.where((eb) => eb.or([eb("apps.name", "ilike", pattern), eb("apps.short_desc", "ilike", pattern)]));
-      countQuery = countQuery.where((eb) => eb.or([eb("apps.name", "ilike", pattern), eb("apps.short_desc", "ilike", pattern)]));
-    }
+    const applyFilters = <O>(qb: SelectQueryBuilder<DB, "apps", O>): SelectQueryBuilder<DB, "apps", O> => {
+      let next = qb.where("apps.status", "=", "published").where("apps.admin_only", "=", false);
+      if (categoryId !== undefined) next = next.where("apps.category_id", "=", categoryId);
+      if (opts.featured) next = next.where("apps.featured", "=", true);
+      if (q) {
+        const pattern = `%${q}%`;
+        next = next.where((eb) => eb.or([eb("apps.name", "ilike", pattern), eb("apps.short_desc", "ilike", pattern)]));
+      }
+      return next;
+    };
+
+    let query = applyFilters(appQuery(trx));
+    const countQuery = applyFilters(trx.selectFrom("apps").select((eb) => eb.fn.countAll<number>().as("count")));
 
     switch (opts.sort ?? "new") {
       case "popular":

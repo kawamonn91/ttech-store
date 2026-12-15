@@ -11,8 +11,13 @@ export interface CurrentUser extends DbUser {
   sessionId?: string;
 }
 
+/** Authorization ヘッダから Bearer トークンを取り出す */
+export function bearerToken(h: Headers): string | null {
+  return h.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || null;
+}
+
 /** BAN 中なら true(セッションがあってもログインしていない扱いにする) */
-async function isBanned(userId: string): Promise<boolean> {
+export async function isBanned(userId: string): Promise<boolean> {
   const row = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
   return Boolean(row?.banned_at);
 }
@@ -35,7 +40,7 @@ export async function currentUserFromCookies(): Promise<CurrentUser | null> {
 
 /** Authorization: Bearer のユーザー(ストアアプリなど)。いなければ null */
 export async function currentUserFromBearer(request: Request): Promise<CurrentUser | null> {
-  const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  const token = bearerToken(request.headers);
   if (!token) return null;
   // Bearer だけを見る(同じ要求に Cookie が付いていても、それでログインしたことにしない)
   return fromBetterAuth(new Headers({ authorization: `Bearer ${token}` }));

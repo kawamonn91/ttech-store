@@ -1,7 +1,7 @@
 // node --test workers/scan/inspect.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseApksigner, parseBadging } from "./inspect.mjs";
+import { parseApksigner, parseBadging, parseSignatureFacts } from "./inspect.mjs";
 
 test("apksigner の出力から検証結果と証明書ハッシュを取り出す", () => {
   const out = [
@@ -37,6 +37,15 @@ test("apksigner -v の実出力(V2 Signer: 形式・複数スキームで同じ�
 
 test("署名が検証できない出力は verified=false", () => {
   assert.equal(parseApksigner("DOES NOT VERIFY\nERROR: JAR_SIG_NO_SIGNATURES").verified, false);
+});
+
+test("parseSignatureFacts は v3 と v3.1 を区別し v3x1 に誤一致しない", () => {
+  const v31 = parseSignatureFacts("Verified using v3.1 scheme: true\ncertificate DN: CN=T-tech");
+  assert.equal(v31.v3, true);
+  assert.equal(v31.subject, "CN=T-tech");
+
+  const v3x1 = parseSignatureFacts("Verified using v3x1 scheme: true");
+  assert.equal(v3x1.v3, false);
 });
 
 test("aapt2 badging から package・version・SDK・権限を取り出す", () => {
