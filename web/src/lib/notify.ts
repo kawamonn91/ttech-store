@@ -1,6 +1,6 @@
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import { withDb, displayNames } from "./db";
-import { MailNotConfiguredError, sendAdminMail, type MailMessage } from "./mail";
+import { MailNotConfiguredError, sendAdminMail, sendMailTo, type MailMessage } from "./mail";
 import { stripControlChars } from "./text";
 
 /** 運営に知らせる出来事の種類(フェーズ5 までは DB の private.trg_notify_* からも届く) */
@@ -321,6 +321,61 @@ export function developerReleaseMail(r: ReleaseReviewInfo): MailMessage {
       DEVELOPER_FOOTER,
     ),
   };
+}
+
+/** 開発者宛: 運営による手動承認・却下のお知らせ */
+export function developerManualReleaseMail(r: {
+  appId: string;
+  appName: string;
+  packageName: string;
+  versionName: string | null;
+  versionCode: number | null;
+  action: "publish" | "reject";
+  siteUrl: string;
+}): MailMessage {
+  const version = `${clip(r.versionName ?? "?", 40)} (versionCode ${r.versionCode ?? "?"})`;
+  const label = `${clip(r.appName, 40)} ${version}`;
+  const portal = `${r.siteUrl}/developer/apps/${r.appId}`;
+  if (r.action === "publish") {
+    return {
+      subject: `[T-tech Store] ${label} を公開しました`,
+      text: lines(
+        `申請していただいた ${label} (${clip(r.packageName, 120)}) が運営の確認を通過し、公開されました。`,
+        "",
+        portal,
+        "",
+        DEVELOPER_FOOTER,
+      ),
+    };
+  }
+  return {
+    subject: `[T-tech Store] ${label} は公開を見送りました`,
+    text: lines(
+      `申請していただいた ${label} (${clip(r.packageName, 120)}) は、運営の確認の結果、今回は公開を見送りました。`,
+      "",
+      "内容を修正のうえ、新しいバージョンをアップロードしてください。",
+      portal,
+      "",
+      DEVELOPER_FOOTER,
+    ),
+  };
+}
+
+/** 開発者宛: 手動承認・却下のメールを送る（送信失敗でも呼び出し元の処理は失敗させない） */
+export async function notifyDeveloperManualRelease(
+  contactEmail: string | null | undefined,
+  info: Parameters<typeof developerManualReleaseMail>[0],
+): Promise<void> {
+  if (!contactEmail) return;
+  try {
+    await sendMailTo(contactEmail, developerManualReleaseMail(info), fetch, {
+      kind: `release.${info.action}`,
+      id: info.appId,
+    });
+  } catch (e) {
+    if (e instanceof MailNotConfiguredError) console.warn("開発者への通知を送れません(メールが未設定):", info.appId);
+    else console.error("開発者への通知を送れませんでした:", info.appId, e instanceof Error ? e.message : e);
+  }
 }
 
 /**
