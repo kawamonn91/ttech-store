@@ -154,7 +154,7 @@ export function parseApksigner(output) {
 export function parseSignatureFacts(output) {
   const scheme = (v) => new RegExp(`Verified using ${v} scheme[^\n]*: true`, "i").test(output);
   const dn = output.match(/certificate DN: (.+)$/m);
-  return { v1: scheme("v1"), v2: scheme("v2"), v3: scheme("v3(?:\.1)?"), subject: dn ? dn[1].trim().slice(0, 300) : undefined };
+  return { v1: scheme("v1"), v2: scheme("v2"), v3: scheme("v3(?:\\.1)?"), subject: dn ? dn[1].trim().slice(0, 300) : undefined };
 }
 
 /** `aapt2 dump badging` の出力から package / version / SDK / 権限を取り出す */
@@ -192,7 +192,7 @@ export async function virusTotal(hash, file, size, apiKey) {
     return { status: malicious >= 3 ? "flagged" : "clean", malicious, suspicious, permalink };
   };
 
-  let res = await fetch(`${VT}/files/${hash}`, { headers });
+  let res = await fetch(`${VT}/files/${hash}`, { headers, signal: AbortSignal.timeout(30_000) });
   if (res.ok) return summarize((await res.json()).data.attributes.last_analysis_stats);
   if (res.status !== 404) return { status: "skipped" };
 
@@ -200,13 +200,13 @@ export async function virusTotal(hash, file, size, apiKey) {
   if (size > 32 * 1024 * 1024) return { status: "skipped" };
   const form = new FormData();
   form.append("file", new Blob([await readFile(file)]), "app.apk");
-  res = await fetch(`${VT}/files`, { method: "POST", headers, body: form });
+  res = await fetch(`${VT}/files`, { method: "POST", headers, body: form, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) return { status: "skipped" };
   const analysisId = (await res.json()).data.id;
 
   for (let i = 0; i < 12; i++) {
     await new Promise((r) => setTimeout(r, 15_000));
-    const a = await fetch(`${VT}/analyses/${analysisId}`, { headers });
+    const a = await fetch(`${VT}/analyses/${analysisId}`, { headers, signal: AbortSignal.timeout(30_000) });
     if (!a.ok) continue;
     const attrs = (await a.json()).data.attributes;
     if (attrs.status === "completed") return summarize(attrs.stats);

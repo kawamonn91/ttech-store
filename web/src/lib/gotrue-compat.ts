@@ -1,7 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { auth } from "./auth";
+import { bearerToken, isBanned } from "./current-user";
 import { withDb } from "./db";
+
+export { bearerToken };
 import { env } from "./env";
 
 /**
@@ -48,8 +51,7 @@ export async function sessionFromHeaders(h: Headers): Promise<CompatSession | nu
     .api.getSession({ headers: h })
     .catch(() => null);
   if (!found) return null;
-  const profile = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", found.user.id).executeTakeFirst());
-  if (profile?.banned_at) return null;
+  if (await isBanned(found.user.id)) return null;
   const token = bearerToken(h) ?? cookieToken(h) ?? "";
   return {
     token,
@@ -71,10 +73,6 @@ export function sessionFromRequest(request: Request): Promise<CompatSession | nu
   if (token) return sessionFromToken(token);
   const cookie = request.headers.get("cookie");
   return cookie ? sessionFromHeaders(new Headers({ cookie })) : Promise.resolve(null);
-}
-
-export function bearerToken(h: Headers): string | null {
-  return h.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || null;
 }
 
 function cookieToken(h: Headers): string | null {

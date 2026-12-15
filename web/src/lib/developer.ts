@@ -4,7 +4,7 @@ import { PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
 import { withDb, isUuid, type Db } from "./db";
 import { jsonError } from "./http";
 import { authUserInfo } from "./auth-users";
-import { currentUserFromCookies } from "./current-user";
+import { currentUserFromCookies, isBanned } from "./current-user";
 import type { Apps } from "./db/schema";
 import { hasControlChars } from "./text";
 
@@ -146,12 +146,6 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!user) return null;
   const info = await authUserInfo(user.id);
   return { id: user.id, email: user.email ?? undefined, emailConfirmed: info?.emailVerified ?? false };
-}
-
-/** BANされていないか(BANされたユーザーは、開発者としての操作もできない) */
-async function isBanned(userId: string): Promise<boolean> {
-  const row = await withDb((trx) => trx.selectFrom("profiles").select("banned_at").where("id", "=", userId).executeTakeFirst());
-  return !!row?.banned_at;
 }
 
 /** ログイン中の、BANされていないユーザーを求める。開発者の登録などで使う */
