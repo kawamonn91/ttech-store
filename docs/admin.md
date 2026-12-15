@@ -64,20 +64,20 @@
 ## 管理アプリの公開
 
 ```sh
-cd native-apps && ./gradlew :ttech-admin:assembleRelease          # JDK 17
+cd admin-app && ./gradlew :app:assembleRelease          # JDK 17
 cd ../web && node scripts/publish-app.mjs \
-  --apk ../native-apps/ttech-admin/build/outputs/apk/release/ttech-admin-release.apk \
+  --apk ../admin-app/app/build/outputs/apk/release/app-release.apk \
   --name "T-tech 管理" --short-desc "T-tech の管理者専用アプリ" --admin-only --publish
 ```
 
 - `--admin-only` は**新規登録の時点から**管理者専用にする(あとから切り替えると一瞬公開される)。
-- 署名鍵(`native-apps/ttech-admin/ttech-admin.jks`)は Git に入れない。バックアップは `G:\マイドライブ\app\ttech-admin\`。
+- 署名鍵(`admin-app/app/ttech-admin.jks`)は Git に入れない。バックアップは `G:\マイドライブ\app\ttech-admin\`。
   失くす・変えると、管理アプリを更新できなくなる。
 
 ## テスト
 
 - Web: `cd web && npx vitest run`(`moderation`・`admin-queries`・`notify`・`mail`・各APIルートのテスト)
 - DB: `db/tests/02_admin.test.sql`(pgTAP。BAN・管理者専用アプリ・ユーザー一覧)。`cd web && npm run test:db` で実行(要 Docker)
-- Android: `cd native-apps && ./gradlew :ttech-admin:testDebugUnitTest`
+- Android: `cd admin-app && ./gradlew :app:testDebugUnitTest`
 - 管理アプリのUI確認用に、実サーバーの代わりになる検証用サーバーを使った(本番には繋がない)。
   デバッグビルドだけ、`./gradlew -PadminWebBase=http://10.0.2.2:8787 :ttech-admin:assembleDebug` で接続先を変えられる。

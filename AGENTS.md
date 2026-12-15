@@ -5,8 +5,9 @@
 ## フォルダ構成
 
 - `web/` — Next.js（store.kawamonn.com）。ストア用スクリプトは `web/scripts/`（`publish-app.mjs`・`set-app-icon.mjs` 等）
-- `store-app/` — ストアアプリ（`store-app/app/src/main/java/com/kawamonn/store/`、`ui/`）。`native-apps/` の下ではない
-- `native-apps/` — 配布アプリ群（一覧は `native-apps/settings.gradle.kts`）。パッケージは `com/ttech/<ハイフン除去slug>/`（例外: `ttech-admin`→`admin`、`track-common`→`track`）
+- `store-app/` — ストアアプリ（`store-app/app/src/main/java/com/kawamonn/store/`、`ui/`）
+- `admin-app/` — 管理アプリ（com.ttech.admin、管理者専用で配布）
+- **配布アプリのソースはここに置かない**（ストアは APK の審査と配布だけ）。小さなアプリは `kawamonn91/ttech-apps`、サーバーを持つ・非公開のアプリは各自のリポジトリ（日記・pocket-dev・aoiro など）。それらの Release（`auto-publish.json` 付き）は raspi1 の `auto-publish-apps.sh` が公開する
 - `workers/scan/` — APK 検査、`db/` — マイグレーション・pgTAP・compose、`docs/` — 手順書と計画書
 
 ## 設計・運用ルール

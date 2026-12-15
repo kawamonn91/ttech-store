@@ -13,7 +13,8 @@ set -Euo pipefail
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-REPO="${AUTO_PUBLISH_REPO:-kawamonn91/ttech-store}"
+# Release を見るリポジトリ（公開リポジトリだけ。ストア本体と、配布アプリのリポジトリ）
+REPOS="${AUTO_PUBLISH_REPOS:-kawamonn91/ttech-store kawamonn91/ttech-apps kawamonn91/pocket-dev}"
 APP_DIR="${TTECH_STORE_DIR:-/home/pi/hdd/apps/ttech-store}"
 ENV_FILE="${TTECH_STORE_ENV:-/home/pi/.config/ttech-store/env}"
 PUBLISH_ENV="${TTECH_PUBLISH_ENV:-/home/pi/.config/ttech-store/publish.env}"
@@ -78,22 +79,26 @@ publish_one() {
   return $rc
 }
 
-releases="$(curl -fsS --max-time 30 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases?per_page=30")" || exit 0
+for REPO in $REPOS; do
+  releases="$(curl -fsS --max-time 30 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases?per_page=30")" || continue
 
-# 古い順に、まだ試していない自動公開の Release を処理する
-while IFS= read -r rel; do
-  tag="$(jq -r '.tag_name' <<< "$rel")"
-  grep -qxF "$tag" "$DONE_FILE" && continue
-  echo "$tag" >> "$DONE_FILE"
-  trim_log
-  log "$tag: 公開を始めます"
-  if result="$(publish_one "$rel" 2>&1)"; then
-    log "$tag: 公開しました"; echo "$result" >> "$LOG_FILE"
-    notify "[T-tech Store] $tag を自動公開しました" "$result"
-  else
-    log "$tag: 公開に失敗しました"; echo "$result" >> "$LOG_FILE"
-    notify "[T-tech Store] $tag の自動公開に失敗しました" "$result
+  # 古い順に、まだ試していない自動公開の Release を処理する。
+  # 済みの記録は、ストア本体（以前からのもの）はタグだけ、ほかのリポジトリは「リポジトリ:タグ」
+  while IFS= read -r rel; do
+    tag="$(jq -r '.tag_name' <<< "$rel")"
+    if [ "$REPO" = kawamonn91/ttech-store ]; then key="$tag"; else key="$REPO:$tag"; fi
+    grep -qxF "$key" "$DONE_FILE" && continue
+    echo "$key" >> "$DONE_FILE"
+    trim_log
+    log "$key: 公開を始めます"
+    if result="$(publish_one "$rel" 2>&1)"; then
+      log "$key: 公開しました"; echo "$result" >> "$LOG_FILE"
+      notify "[T-tech Store] $key を自動公開しました" "$result"
+    else
+      log "$key: 公開に失敗しました"; echo "$result" >> "$LOG_FILE"
+      notify "[T-tech Store] $key の自動公開に失敗しました" "$result
 
-やり直すときは raspi1 の $DONE_FILE から「$tag」の行を消す（数分後に再実行される）。手で出すなら docs/release.md の手順。"
-  fi
-done < <(jq -c '[.[] | select(.draft == false and any(.assets[]; .name == "auto-publish.json"))] | reverse | .[]' <<< "$releases")
+やり直すときは raspi1 の $DONE_FILE から「$key」の行を消す（数分後に再実行される）。手で出すなら docs/release.md の手順。"
+    fi
+  done < <(jq -c '[.[] | select(.draft == false and any(.assets[]; .name == "auto-publish.json"))] | reverse | .[]' <<< "$releases")
+done
