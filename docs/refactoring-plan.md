@@ -31,7 +31,9 @@
 | 1-4 | 一部 | 2つのスクリプトとも `cli-env.mjs` を使い、`R2` は `scripts/lib/r2.mjs` に移した(`40e168b`)。`decideScan` は `publish-app.mjs` にまだコピーがあり、`set-app-icon.mjs` と `add-screenshot.mjs` も別々のまま |
 | 1-5 | 済み | `520c33a`(2026-10-31)。`getHome` が `total` を返し、トップページの件数集計は1回になった |
 | 1-6 | 一部 | `getAdminMfaStatus` は削除済み(`40e168b`)、RLS の `developers_apply` は削除済み(`f568a49`)、`public/` に標準の SVG は無い。DBトリガー `trg_notify_developer` と `diary_entries_set_updated_at()` は残る。`web/.vercel/` は Git の対象外(手元にだけある) |
-| フェーズ2〜5 | 未着手 | |
+| フェーズ1 | 済み | 上限を `DEVELOPER_LIMITS` に統一(D-2)、`AppMediaManager.tsx` 共通化（`diary_entries_set_updated_at()` の DB マイグレーションは将来対応、DBトリガー `trg_notify_developer` があるため `developer_application` 通知は維持） |
+| フェーズ2〜4 | 別リポジトリへ移行 | `kawamonn91/ttech-apps`・`kawamonn91/pocket-dev` 側で実施 |
+| フェーズ5 | 済み | D-4 に従い 0-4（Keystore 暗号化＋平文移行）で完了 |
 
 ---
 

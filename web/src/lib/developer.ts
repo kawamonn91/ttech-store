@@ -1,6 +1,6 @@
 import type { Selectable } from "kysely";
 import { z } from "zod";
-import { PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
+import { DEVELOPER_LIMITS, PACKAGE_RE, SLUG_RE, slugFromPackage } from "./app-rules";
 import { withDb, isUuid, type Db } from "./db";
 import { jsonError } from "./http";
 import { authUserInfo } from "./auth-users";
@@ -84,24 +84,24 @@ export type RegisterInput = z.infer<typeof RegisterBody>;
 export const CreateAppBody = z.object({
   packageName: z.string().trim().max(150).regex(PACKAGE_RE, "パッケージ名は com.example.myapp のような形式で入力してください"),
   slug: z.string().trim().toLowerCase().regex(SLUG_RE, "URL用の名前は、半角英小文字・数字・ハイフンの2〜63文字にしてください").optional().or(z.literal("").transform(() => undefined)),
-  name: text(1, 60),
-  shortDesc: text(0, 200).default(""),
-  description: text(0, 4000).default(""),
+  name: text(1, DEVELOPER_LIMITS.maxName),
+  shortDesc: text(0, DEVELOPER_LIMITS.maxShortDesc).default(""),
+  description: text(0, DEVELOPER_LIMITS.maxDescription).default(""),
   categoryId: z.number().int().positive().nullable().optional(),
 });
 export type CreateAppInput = z.infer<typeof CreateAppBody>;
 
 export const UpdateAppBody = z
   .object({
-    name: text(1, 60),
-    shortDesc: text(0, 200),
-    description: text(0, 4000),
+    name: text(1, DEVELOPER_LIMITS.maxName),
+    shortDesc: text(0, DEVELOPER_LIMITS.maxShortDesc),
+    description: text(0, DEVELOPER_LIMITS.maxDescription),
     categoryId: z.number().int().positive().nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "更新する項目がありません");
 
-export const CreateReleaseBody = z.object({ releaseNotes: text(0, 2000).default("") });
+export const CreateReleaseBody = z.object({ releaseNotes: text(0, DEVELOPER_LIMITS.maxReleaseNotes).default("") });
 
 /** 入力を検証したときの、利用者に見せるエラー文言(最初の1つ) */
 export function firstIssue(error: z.ZodError): string {

@@ -9,8 +9,14 @@ export const DEVELOPER_LIMITS = {
   maxReleasesPerDay: 10,
   /** APK1つの最大サイズ */
   maxApkBytes: 200 * 1024 * 1024,
+  /** アプリ名の最大文字数 */
+  maxName: 60,
   /** ひとこと説明の最大文字数 */
   maxShortDesc: 200,
+  /** 詳細説明の最大文字数 */
+  maxDescription: 4000,
+  /** リリースノートの最大文字数 */
+  maxReleaseNotes: 2000,
   maxScreenshots: 8,
   /** 画像1枚の最大サイズ(アップロード時) */
   maxImageBytes: 3 * 1024 * 1024,
