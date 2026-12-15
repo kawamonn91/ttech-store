@@ -5,7 +5,7 @@ import { withDb, isUuid } from "@/lib/db";
 import { internalError, jsonError, jsonOk, parseJsonBody } from "@/lib/http";
 import { presignUpload, UPLOAD_URL_TTL_SECONDS, uploadKey } from "@/lib/r2";
 
-const Body = z.object({ releaseNotes: z.string().max(4000).default("") });
+const Body = z.object({ releaseNotes: z.string().max(DEVELOPER_LIMITS.maxReleaseNotes).default("") });
 const MAX_APK_BYTES = DEVELOPER_LIMITS.maxApkBytes;
 
 /** 新しいリリースを作り、APK を R2 のアップロード用キー(uploadKey)へ直接アップロードするための署名付きURLを返す */
