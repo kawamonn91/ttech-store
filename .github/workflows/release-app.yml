@@ -87,7 +87,6 @@ jobs:
               project=native-apps; module="$app"; build_file="native-apps/$app/build.gradle.kts"; apk_name="$app"
               case "$app" in
                 attendance-count) cert=3d3e6ae01590cd48031fd35fc7e9c3197605cbb3d5aac2b5a6e5e060bd83fa0b ;;
-                aoiro) cert=ffa597de28026e4900b8803767c67a16182b4b00acd3036a97ee53b8dcdf3d94 ;;
                 bike-navi) cert=8645866e9359f2e0440d48e7cf4b8def01440c553aca036c811e72d67969ecac ;;
                 drive-record) cert=892cbf4aafffcb8797479ef34ffb418d7183b61eae15ae420d4b629c29ac13e1 ;;
                 idea-memo) cert=bc00d062b5c8729de946917bc3c81f7cb8dedd2b956b937aed0fc98fdbd1e1e1 ;;
