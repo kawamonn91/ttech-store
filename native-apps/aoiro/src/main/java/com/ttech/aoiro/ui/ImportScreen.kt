@@ -118,7 +118,7 @@ fun ImportScreen(env: AppEnv, shared: Uri?, onSharedHandled: () -> Unit, onOpenI
                     Button(enabled = busy == null, modifier = Modifier.weight(1f), onClick = {
                         val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
                         val file = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                         cameraUri = uri.toString()
                         takePicture.launch(uri)
                     }) {

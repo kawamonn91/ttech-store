@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 共通モジュールの file_paths を上書きするので、共通の shared/ も残す -->
 <paths>
+    <cache-path name="shared" path="shared/" />
     <cache-path name="receipts" path="receipts/" />
 </paths>
