@@ -1,7 +1,7 @@
 // node --test workers/scan/inspect.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseApksigner, parseBadging, parseSignatureFacts } from "./inspect.mjs";
+import { parseApksigner, parseBadging, parseSignatureFacts, virusTotal, VT_DIRECT_LIMIT, VT_MAX_UPLOAD } from "./inspect.mjs";
 
 test("apksigner の出力から検証結果と証明書ハッシュを取り出す", () => {
   const out = [
@@ -102,3 +102,50 @@ test("validateScanUrls は許可されたオリジン・パスのみ通し、SSR
   assert.throws(() => validateScanUrls(goodDl, `https://evil.example/api/internal/releases/${id}/scan`, id), /許可リスト/);
   assert.throws(() => validateScanUrls(goodDl, "https://store.kawamonn.com/api/internal/releases/other/scan", id), /パスが不正/);
 });
+
+// ---- VirusTotal（通信は差し替える）
+
+function fakeVt(routes) {
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url, method: init.method ?? "GET" });
+    const r = routes(url, init);
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
+  };
+  return { fetchFn, calls, sleep: async () => {}, read: async () => new Uint8Array([1, 2, 3]) };
+}
+
+const done = { data: { attributes: { status: "completed", stats: { malicious: 0, suspicious: 0 } } } };
+
+test("VirusTotal: 登録済みのファイルは照会だけ", async () => {
+  const vt = fakeVt(() => ({ status: 200, body: { data: { attributes: { last_analysis_stats: { malicious: 3 } } } } }));
+  const r = await virusTotal("h", "f", 10, "key", vt);
+  assert.equal(r.status, "flagged");
+  assert.equal(vt.calls.length, 1);
+});
+
+test("VirusTotal: 32MB までは /files に直接送る", async () => {
+  const vt = fakeVt((url) => (url.endsWith("/files/h") ? { status: 404 } : url.endsWith("/files") ? { status: 200, body: { data: { id: "a1" } } } : { status: 200, body: done }));
+  const r = await virusTotal("h", "f", VT_DIRECT_LIMIT, "key", vt);
+  assert.equal(r.status, "clean");
+  assert.ok(!vt.calls.some((c) => c.url.includes("upload_url")));
+});
+
+test("VirusTotal: 32MB を超えたら専用の URL を取って送る（以前は skipped だった）", async () => {
+  const vt = fakeVt((url) => {
+    if (url.endsWith("/files/h")) return { status: 404 };
+    if (url.endsWith("/files/upload_url")) return { status: 200, body: { data: "https://upload.example/big" } };
+    if (url === "https://upload.example/big") return { status: 200, body: { data: { id: "a2" } } };
+    return { status: 200, body: done };
+  });
+  const r = await virusTotal("h", "f", 44 * 1024 * 1024, "key", vt);
+  assert.equal(r.status, "clean");
+  assert.deepEqual(vt.calls.filter((c) => c.method === "POST").map((c) => c.url), ["https://upload.example/big"]);
+});
+
+test("VirusTotal: 650MB を超えるもの・鍵が無いときは skipped", async () => {
+  const vt = fakeVt(() => ({ status: 404 }));
+  assert.equal((await virusTotal("h", "f", VT_MAX_UPLOAD + 1, "key", vt)).status, "skipped");
+  assert.equal((await virusTotal("h", "f", 10, "", vt)).status, "skipped");
+});
+

@@ -180,7 +180,17 @@ export function parseBadging(output) {
 const VT = "https://www.virustotal.com/api/v3";
 
 // web/scripts/publish-app.mjs が、CD の検査結果を使うときにも呼ぶ
-export async function virusTotal(hash, file, size, apiKey) {
+// VirusTotal にファイルを送れる上限。32MB までは /files に直接、超えたら /files/upload_url で取った専用の URL に送る
+// （どちらも無料の API キーで使える。専用の URL は 650MB まで）
+export const VT_DIRECT_LIMIT = 32 * 1024 * 1024;
+export const VT_MAX_UPLOAD = 650 * 1024 * 1024;
+
+/**
+ * APK を VirusTotal で調べる。既に登録されていればその結果、無ければアップロードして解析を待つ。
+ * deps はテスト用（fetch・待ち・ファイルの読み込みを差し替える）
+ */
+export async function virusTotal(hash, file, size, apiKey, deps = {}) {
+  const { fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), read = readFile } = deps;
   if (!apiKey) return { status: "skipped" };
   const headers = { "x-apikey": apiKey };
   const permalink = `https://www.virustotal.com/gui/file/${hash}`;
@@ -192,21 +202,31 @@ export async function virusTotal(hash, file, size, apiKey) {
     return { status: malicious >= 3 ? "flagged" : "clean", malicious, suspicious, permalink };
   };
 
-  let res = await fetch(`${VT}/files/${hash}`, { headers, signal: AbortSignal.timeout(30_000) });
+  let res = await fetchFn(`${VT}/files/${hash}`, { headers, signal: AbortSignal.timeout(30_000) });
   if (res.ok) return summarize((await res.json()).data.attributes.last_analysis_stats);
-  if (res.status !== 404) return { status: "skipped" };
+  if (res.status !== 404) return { status: "skipped", reason: `照会に失敗(${res.status})` };
 
-  // 未知のファイル: アップロードして解析を待つ(無料枠は 32MB まで。超える場合はスキップ)
-  if (size > 32 * 1024 * 1024) return { status: "skipped" };
+  // 未知のファイル: アップロードして解析を待つ
+  if (size > VT_MAX_UPLOAD) return { status: "skipped", reason: "650MB を超えるため送れない" };
+  let uploadUrl = `${VT}/files`;
+  if (size > VT_DIRECT_LIMIT) {
+    const u = await fetchFn(`${VT}/files/upload_url`, { headers, signal: AbortSignal.timeout(30_000) });
+    if (!u.ok) return { status: "skipped", reason: `大きいファイル用の URL を取れない(${u.status})` };
+    uploadUrl = (await u.json()).data;
+  }
   const form = new FormData();
-  form.append("file", new Blob([await readFile(file)]), "app.apk");
-  res = await fetch(`${VT}/files`, { method: "POST", headers, body: form, signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) return { status: "skipped" };
+  form.append("file", new Blob([await read(file)]), "app.apk");
+  // 大きいファイルは送るのに時間がかかる（上りの細い回線も考えて、1MB あたり 10 秒・最低 60 秒）
+  const uploadTimeout = Math.max(60_000, Math.ceil(size / (1024 * 1024)) * 10_000);
+  res = await fetchFn(uploadUrl, { method: "POST", headers, body: form, signal: AbortSignal.timeout(uploadTimeout) });
+  if (!res.ok) return { status: "skipped", reason: `アップロードに失敗(${res.status})` };
   const analysisId = (await res.json()).data.id;
 
-  for (let i = 0; i < 12; i++) {
-    await new Promise((r) => setTimeout(r, 15_000));
-    const a = await fetch(`${VT}/analyses/${analysisId}`, { headers, signal: AbortSignal.timeout(30_000) });
+  // 大きいファイルほど解析に時間がかかるので、32MB を超えたら長めに待つ（15 秒おき、3 分 / 8 分）
+  const tries = size > VT_DIRECT_LIMIT ? 32 : 12;
+  for (let i = 0; i < tries; i++) {
+    await sleep(15_000);
+    const a = await fetchFn(`${VT}/analyses/${analysisId}`, { headers, signal: AbortSignal.timeout(30_000) });
     if (!a.ok) continue;
     const attrs = (await a.json()).data.attributes;
     if (attrs.status === "completed") return summarize(attrs.stats);
