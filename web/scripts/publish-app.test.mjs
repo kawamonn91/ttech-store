@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { decideScan, inspectionFromFile } from "./publish-app.mjs";
+import { decideRelease, decideScan, inspectionFromFile } from "./publish-app.mjs";
 
 // web/src/lib/scan.test.ts と同じケースを、CLI側の実装(publish-app.mjs)に対しても確認する。
 // ロジックを変えるときは両方のテストを通すこと。
@@ -92,5 +92,42 @@ describe("inspectionFromFile (CD の検査結果を使う自動公開)", () => {
     const { apk, json } = setup({ error: "署名を検証できませんでした" });
     const r = await inspectionFromFile(apk, json, { hash: async () => SHA, vt: vtClean, env: {} });
     expect(r.error).toBe("署名を検証できませんでした");
+  });
+});
+
+describe("decideRelease (CLI版の自動審査)", () => {
+  // 本物のアプリから集めた事実（通信しないアプリ）。web/src/lib/policy.test.ts と同じもの
+  const offline = JSON.parse(readFileSync(new URL("../src/lib/testing/fixtures/facts-offline-app.json", import.meta.url), "utf8"));
+  const pkg = offline.manifest.package;
+  const offlineApp = { package_name: pkg, signing_cert_sha256: null };
+  const RELEASE_SIG = { v1: false, v2: true, v3: true, subject: "CN=T-tech App, O=Example, C=JP" };
+  const apk = (over = {}) => good({ packageName: pkg, facts: offline, signature: RELEASE_SIG, ...over });
+
+  it("Web からのアップロードと同じ自動審査を行い、結果をリリースに記録する（運営のアプリなので承認待ちのまま）", () => {
+    const d = decideRelease(apk(), offlineApp);
+    expect(d.status).toBe("scanned");
+    expect(d.verdict.decision).toBe("auto_approve");
+    expect(d.columns).toMatchObject({ version_code: 12, policy_verdict: "auto_approve", auto_approved: false });
+    expect(typeof d.columns.policy_version).toBe("number");
+  });
+
+  it("事実が足りないと要確認として記録する（公開は止めない）", () => {
+    const d = decideRelease(apk({ facts: null }), offlineApp);
+    expect(d.status).toBe("scanned");
+    expect(d.columns.policy_verdict).toBe("needs_review");
+    expect(d.columns.policy_findings.length).toBeGreaterThan(0);
+  });
+
+  it("明らかな不正（デバッグ署名）は却下し、versionCode は記録しない", () => {
+    const d = decideRelease(apk({ signature: { ...RELEASE_SIG, subject: "C=US, O=Android, CN=Android Debug" } }), offlineApp);
+    expect(d.status).toBe("rejected");
+    expect(d.columns.policy_verdict).toBe("reject");
+    expect(d.columns.version_code).toBeUndefined();
+  });
+
+  it("基本チェックで落ちたものは自動審査まで進まない", () => {
+    const d = decideRelease(apk({ packageName: "com.evil.app" }), offlineApp);
+    expect(d.status).toBe("rejected");
+    expect(d.verdict).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { shortPermission } from "./format";
-import { KNOWN_NATIVE_LIBS } from "./known-native-libs";
+// 拡張子付きで import する（web/scripts/publish-app.mjs が Node でこのファイルをそのまま読み込むため）
+import { shortPermission } from "./format.ts";
+import { KNOWN_NATIVE_LIBS } from "./known-native-libs.ts";
 
 /**
  * 第三者の開発者がアップロードしたAPKの自動審査ルール。
