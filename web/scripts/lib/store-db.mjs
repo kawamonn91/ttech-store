@@ -5,7 +5,7 @@ const COLUMNS = {
   apps: ["id", "slug", "package_name", "developer_id", "name", "short_desc", "description", "category_id", "status", "admin_only", "icon_path", "screenshots", "signing_cert_sha256"],
   app_releases: [
     "id", "app_id", "apk_key", "release_notes", "status", "version_name", "version_code", "apk_size", "min_sdk", "target_sdk", "permissions",
-    "sha256", "signing_cert_sha256", "scan_result", "policy_verdict", "policy_findings", "reviewed_by",
+    "sha256", "signing_cert_sha256", "scan_result", "policy_verdict", "policy_version", "policy_findings", "auto_approved", "reviewed_by",
   ],
   developers: ["user_id", "name", "contact_email", "status", "verified_at"],
 };

@@ -35,7 +35,9 @@ import { loadEnvLocal, need, parseArgs } from "./lib/cli-env.mjs";
 import { R2 } from "./lib/r2.mjs";
 import { closeDb, withService } from "./lib/db.mjs";
 import { appByPackage, categoryIdBySlug, ensureDeveloper, insertRow, updateRow } from "./lib/store-db.mjs";
-import { decideScan } from "../src/lib/scan-core.mjs";
+import { decideScan, rejectedColumns } from "../src/lib/scan-core.mjs";
+// 自動審査のルールは Web からのアップロードと同じもの（web/src/lib/policy.ts）を Node でそのまま読み込む
+import { describeFindings, evaluatePolicy } from "../src/lib/policy.ts";
 import { slugFromPackage } from "../src/lib/slug-core.mjs";
 
 export { decideScan };
@@ -116,7 +118,7 @@ async function main() {
   await r2.put(apkKey, readFileSync(apkPath));
 
   // 検査結果の反映(GitHub Actions を経由せず、その場で判定する)
-  const decision = decideScan(result, app);
+  const decision = decideRelease(result, app);
   await withService((c) => updateRow(c, "app_releases", { id: releaseId }, { ...decision.columns, status: decision.status }));
 
   if (decision.status === "rejected") {
@@ -124,6 +126,8 @@ async function main() {
     process.exit(1);
   }
   console.log(`検査に合格しました(承認待ち)。ウイルススキャン: ${result.virusTotal?.status ?? "skipped"}`);
+  console.log(`  自動審査: ${decision.verdict.decision}`);
+  for (const line of describeFindings(decision.verdict)) console.log(`    ${line}`);
   console.log(`  管理コンソール: ${siteUrl}/admin/apps/${app.id}`);
 
   if (!args.publish) {
@@ -138,6 +142,24 @@ async function main() {
     await withService((c) => updateRow(c, "apps", { id: app.id }, { status: "published" }));
   }
   console.log(`公開しました: ${siteUrl}/apps/${app.slug}`);
+}
+
+/**
+ * 署名・パッケージ名・ウイルススキャンの基本チェック(decideScan)に加えて、Web からのアップロードと同じ自動審査
+ * (evaluatePolicy: 通信・端末データの破壊・隠れたコードなど)を行い、結果をリリースに記録する。
+ * このスクリプトで出すのは運営自身のアプリ(手元・raspi1 の自動公開)なので、要確認(needs_review)でも記録だけして公開を続ける。
+ * 明らかな不正(reject)のときだけ却下する。
+ */
+export function decideRelease(result, app) {
+  const base = decideScan(result, app);
+  if (base.status === "rejected") return { ...base, verdict: null };
+  const verdict = evaluatePolicy({ facts: result.facts ?? null, signature: result.signature ?? null, packageName: app.package_name });
+  const policy = { policy_verdict: verdict.decision, policy_version: verdict.version, policy_findings: verdict.findings, auto_approved: false };
+  if (verdict.decision === "reject") {
+    const reason = verdict.findings.filter((f) => f.severity === "block").map((f) => f.title).join(" / ");
+    return { status: "rejected", reason, columns: { ...rejectedColumns(result, reason), ...policy }, verdict };
+  }
+  return { ...base, columns: { ...base.columns, ...policy }, verdict };
 }
 
 // テストから import できるよう、直接実行されたときだけ main を走らせる
