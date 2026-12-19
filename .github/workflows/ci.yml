@@ -15,8 +15,62 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      database: ${{ steps.filter.outputs.database }}
+      web_api: ${{ steps.filter.outputs.web_api }}
+      android: ${{ steps.filter.outputs.android }}
+      admin_app: ${{ steps.filter.outputs.admin_app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: filter
+        name: 変更範囲を判定
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "database=true" >> "$GITHUB_OUTPUT"
+            echo "web_api=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "admin_app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed="$(git -c core.quotepath=false diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$changed"
+          if echo "$changed" | grep -qE '^\.github/workflows/ci\.yml$'; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "database=true" >> "$GITHUB_OUTPUT"
+            echo "web_api=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "admin_app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          has_match() { echo "$changed" | grep -qE "$1"; }
+          if has_match '^web/|^db/'; then echo "web=true"; else echo "web=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^db/|^web/scripts/(db-reset|write-local-env)\.mjs$|^web/package-lock\.json$'; then echo "database=true"; else echo "database=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^web/|^db/'; then echo "web_api=true"; else echo "web_api=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^store-app/|^\.github/actions/setup-android-sdk/'; then echo "android=true"; else echo "android=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^admin-app/|^\.github/actions/setup-android-sdk/'; then echo "admin_app=true"; else echo "admin_app=false"; fi >> "$GITHUB_OUTPUT"
+
   web:
     name: Web (lint / test / build)
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -29,7 +83,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npm test
       - name: Build (型チェック込み。ページは実行時に DB へつなぐので、環境変数は要らない)
@@ -65,6 +119,8 @@ jobs:
 
   android:
     name: Store app (unit tests / assemble)
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -88,6 +144,8 @@ jobs:
 
   admin-app:
     name: Admin app (unit tests / assemble)
+    needs: [changes]
+    if: needs.changes.outputs.admin_app == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -111,6 +169,8 @@ jobs:
 
   database:
     name: Database (migrations + pgTAP)
+    needs: [changes]
+    if: needs.changes.outputs.database == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +185,7 @@ jobs:
       - name: Run pgTAP tests
         working-directory: web
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           node scripts/write-local-env.mjs
           npm run test:db
       - name: Stop
@@ -134,6 +194,8 @@ jobs:
 
   web-api:
     name: Web API tests (local PostgreSQL)
+    needs: [changes]
+    if: needs.changes.outputs.web_api == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,7 +210,7 @@ jobs:
       - name: API tests
         working-directory: web
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           node scripts/write-local-env.mjs
           npm run test:api
       - name: Upload server log
@@ -167,17 +229,23 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-24.04
-    needs: [web, worker, android, admin-app, database, web-api]
+    needs: [changes, web, worker, android, admin-app, database, web-api]
     if: always()
     steps:
       - name: Check results of all jobs
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WORKER_RESULT: ${{ needs.worker.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
+          if [ "$CHANGES_RESULT" != "success" ] || [ "$WORKER_RESULT" != "success" ]; then
+            echo "::error::必須ジョブが通過していません (changes=$CHANGES_RESULT, worker=$WORKER_RESULT)"
+            exit 1
+          fi
           for r in $RESULTS; do
-            if [ "$r" != "success" ]; then
-              echo "::error::失敗・中止・スキップされたジョブがあります ($r)"
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "::error::失敗または中止されたジョブがあります ($r)"
               exit 1
             fi
           done

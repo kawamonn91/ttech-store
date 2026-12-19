@@ -113,12 +113,14 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
   await clearData(env.DATABASE_ADMIN_URL, keep ? [keep.id] : []);
 
   const driver = authDriver({ siteUrl: TEST_SITE });
-  const personas = {} as Record<PersonaKey, Persona>;
-  for (const p of PERSONAS) {
-    if (p.key === "adminTotp" && keep) { personas.adminTotp = keep; continue; }
-    const c = { email: `${p.key.toLowerCase()}@example.test`, password: PASSWORD };
-    personas[p.key] = { ...c, id: await driver.createUser({ ...c, displayName: p.name }) };
-  }
+  const entries = await Promise.all(
+    PERSONAS.map(async (p): Promise<[PersonaKey, Persona]> => {
+      if (p.key === "adminTotp" && keep) return [p.key, keep];
+      const c = { email: `${p.key.toLowerCase()}@example.test`, password: PASSWORD };
+      return [p.key, { ...c, id: await driver.createUser({ ...c, displayName: p.name }) }];
+    }),
+  );
+  const personas = Object.fromEntries(entries) as Record<PersonaKey, Persona>;
 
   const db = new pg.Client({ connectionString: env.DATABASE_ADMIN_URL });
   await db.connect();
@@ -205,7 +207,8 @@ export async function setupFixtures(options: { full?: boolean } = {}): Promise<F
     )).rows[0].id as string;
 
     // BAN: ログインしてから(今持っているトークンでの動きを確かめるため)、Web と同じ2つを行う
-    const bannedSession = { bearer: await driver.bearer(P.banned), cookie: await driver.cookie(P.banned) };
+    const [bearer, cookie] = await Promise.all([driver.bearer(P.banned), driver.cookie(P.banned)]);
+    const bannedSession = { bearer, cookie };
     await q(`update public.profiles set banned_at = now(), ban_reason = 'fixture' where id = $1`, [P.banned.id]);
     // Web の BAN と同じく、そのユーザーのセッションを全部消す
     await q(`delete from public.ba_session where "userId" = $1`, [P.banned.id]);
