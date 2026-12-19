@@ -102,13 +102,13 @@ export async function listApps(opts: ListOptions = {}): Promise<{ items: AppSumm
 
     switch (opts.sort ?? "new") {
       case "popular":
-        query = query.orderBy("apps.download_count", "desc");
+        query = query.orderBy("apps.download_count", "desc").orderBy("apps.created_at", "desc").orderBy("apps.slug", "asc");
         break;
       case "rating":
-        query = query.orderBy("apps.rating_avg", "desc").orderBy("apps.rating_count", "desc");
+        query = query.orderBy("apps.rating_avg", "desc").orderBy("apps.rating_count", "desc").orderBy("apps.created_at", "desc").orderBy("apps.slug", "asc");
         break;
       default:
-        query = query.orderBy("apps.created_at", "desc");
+        query = query.orderBy("apps.created_at", "desc").orderBy("apps.slug", "asc");
     }
 
     const rows = await query.offset(offset).limit(limit).execute();
@@ -147,7 +147,13 @@ export function getAppByPackage(packageName: string): Promise<AppDetailDto | nul
 /** 更新チェック用: 公開中で最新リリースを持つ全アプリの軽量一覧 */
 export async function getIndex(): Promise<IndexEntryDto[]> {
   return withDb(async (trx) => {
-    const rows = await trx.selectFrom("apps").select(["id", "slug", "package_name", "name", "icon_path"]).where("status", "=", "published").where("admin_only", "=", false).execute();
+    const rows = await trx
+      .selectFrom("apps")
+      .select(["id", "slug", "package_name", "name", "icon_path"])
+      .where("status", "=", "published")
+      .where("admin_only", "=", false)
+      .orderBy("slug", "asc")
+      .execute();
     const latest = await latestByApp(trx, rows.map((r) => r.id));
 
     const items: IndexEntryDto[] = [];
