@@ -83,7 +83,7 @@ jobs:
             author="$(jq -r '.author.login // ""' <<< "$meta")"
             case "$author" in
               app/dependabot | dependabot | "dependabot[bot]")
-                echo "PR #$PR スキップ: Dependabot の PR は自動マージしません（人が確かめてマージする）"
+                echo "PR #$PR スキップ: Dependabot の PR はここではマージしません（dependabot-auto-merge.yml が扱う）"
                 continue
                 ;;
             esac

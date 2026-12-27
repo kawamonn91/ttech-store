@@ -15,7 +15,7 @@ concurrency:
 jobs:
   pr-format:
     name: pr-format
-    # Dependabot の PR は本文が自動生成なので対象外（自動マージもしない。人が確かめてマージする）
+    # Dependabot の PR は本文が自動生成なので対象外（マージは dependabot-auto-merge.yml）
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
