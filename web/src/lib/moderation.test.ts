@@ -53,7 +53,7 @@ describe("banUser", () => {
   });
 
   it("存在しないユーザーは 404", async () => {
-    const fake = fakeLegacy({ results: { "profiles.select": { data: null } } });
+    fakeLegacy({ results: { "profiles.select": { data: null } } });
     expect((await rejection(banUser(admin, "nobody", ""))).status).toBe(404);
   });
 
@@ -89,7 +89,7 @@ describe("unbanUser", () => {
   });
 
   it("存在しないユーザーは 404", async () => {
-    const fake = fakeLegacy({ results: { "profiles.select": { data: null } } });
+    fakeLegacy({ results: { "profiles.select": { data: null } } });
     expect((await rejection(unbanUser(admin, "nobody"))).status).toBe(404);
   });
 });
@@ -124,7 +124,7 @@ describe("deleteDiaryEntry", () => {
   });
 
   it("存在しない投稿は 404", async () => {
-    const fake = fakeLegacy({ results: { "diary_entries.select": { data: null } } });
+    fakeLegacy({ results: { "diary_entries.select": { data: null } } });
     expect((await rejection(deleteDiaryEntry(admin, "nope"))).status).toBe(404);
   });
 });
@@ -175,7 +175,7 @@ describe("resolveReport: ひとこと日記", () => {
   });
 
   it("存在しない報告は 404", async () => {
-    const fake = fakeLegacy({ results: { "diary_reports.select": { data: null } } });
+    fakeLegacy({ results: { "diary_reports.select": { data: null } } });
     expect((await rejection(resolveReport(admin, "diary", "nope", "dismiss"))).status).toBe(404);
   });
 });

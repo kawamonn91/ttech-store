@@ -37,7 +37,7 @@ describe("listUsers", () => {
   });
 
   it("DB の関数が失敗したら例外", async () => {
-    const fake = fakeLegacy({ rpc: { admin_list_users: { error: { message: "boom" } } } });
+    fakeLegacy({ rpc: { admin_list_users: { error: { message: "boom" } } } });
     await expect(listUsers({})).rejects.toThrow("boom");
   });
 });
@@ -79,7 +79,7 @@ describe("listPrivateApps", () => {
 
 describe("listPendingReleases", () => {
   it("scanned・approved のリリースを、管理アプリ用の形にする", async () => {
-    const fake = fakeLegacy({
+    fakeLegacy({
       results: {
         "app_releases.select": {
           data: [
@@ -103,14 +103,14 @@ describe("listPendingReleases", () => {
   });
 
   it("リリースが無ければ空", async () => {
-    const fake = fakeLegacy({ results: { "app_releases.select": { data: [] } } });
+    fakeLegacy({ results: { "app_releases.select": { data: [] } } });
     expect(await listPendingReleases()).toEqual([]);
   });
 });
 
 describe("listAllApps", () => {
   it("公開中リリースのうち最新のバージョン名を付ける", async () => {
-    const fake = fakeLegacy({
+    fakeLegacy({
       results: {
         "apps.select": {
           data: [{ id: "a1", slug: "s", name: "N", package_name: "p.q", status: "published", admin_only: true, download_count: "12", rating_avg: "4.5", rating_count: 3 }],
@@ -131,7 +131,7 @@ describe("listAllApps", () => {
 
 describe("listReports", () => {
   it("日記の報告とレビュー通報を新しい順にまとめ、削除済みの投稿は contentId を null にする", async () => {
-    const fake = fakeLegacy({
+    fakeLegacy({
       results: {
         "diary_reports.select": {
           data: [
@@ -170,12 +170,12 @@ describe("listReports", () => {
 
 describe("getUserDetail", () => {
   it("存在しないユーザーは ModerationError(404)", async () => {
-    const fake = fakeLegacy({ results: { "profiles.select": { data: null } } });
+    fakeLegacy({ results: { "profiles.select": { data: null } } });
     await expect(getUserDetail("nope")).rejects.toBeInstanceOf(ModerationError);
   });
 
   it("プロフィール・Authの情報・活動の件数と最近の内容をまとめる。写真の中身は返さず有無だけ", async () => {
-    const fake = fakeLegacy({
+    fakeLegacy({
       results: {
         "profiles.select": { data: { id: "u1", display_name: "アリス", role: "user", banned_at: null, ban_reason: null, created_at: "2026-09-01T00:00:00Z" } },
         "diary_entries.select": (call: FakeDbCall) =>

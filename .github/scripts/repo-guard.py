@@ -29,6 +29,12 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ('Anthropic API キー', re.compile(r'\bsk-ant-[A-Za-z0-9_-]{20,}\b')),
     ('AWS アクセスキー', re.compile(r'\bAKIA[0-9A-Z]{16}\b')),
     ('Google API キー', re.compile(r'\bAIza[0-9A-Za-z\-_]{35}\b')),
+    ('Resend API キー', re.compile(r'\bre_[A-Za-z0-9_]{20,}\b')),
+    ('Stripe 本番キー', re.compile(r'\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b')),
+    (
+        'PostgreSQL 認証情報付き接続 URL',
+        re.compile(r'postgres(?:ql)?://[^/\s:@]+:[^/\s@]+@(?!(?:127\.0\.0\.1|localhost|db|postgres)(?:[:/\s]|$))[^/\s:@]+'),
+    ),
 ]
 
 # 公開リポジトリ向けの追加パターン（汎用的なネットワーク識別子のみ）
@@ -256,6 +262,18 @@ def self_test() -> None:
 
         (r / 'ignored.txt').write_text('host = 100.100.1.2 # guard:ignore\n', encoding='utf-8')
         expect('guard:ignore 許可', check_secrets(r, ['ignored.txt'], True), None)
+
+        (r / 'resend.txt').write_text('RESEND_API_KEY=' + 're_' + 'AbCdEf123456789012345\n', encoding='utf-8')
+        expect('Resend 検知', check_secrets(r, ['resend.txt'], False), 'Resend API キー')
+
+        (r / 'stripe.txt').write_text('STRIPE_KEY=' + 'sk_live_' + '1234567890abcdef\n', encoding='utf-8')
+        expect('Stripe 検知', check_secrets(r, ['stripe.txt'], False), 'Stripe 本番キー')
+
+        (r / 'pg_prod.txt').write_text('DATABASE_URL=postgres://admin:secret@10.0.0.5:5432/prod\n', encoding='utf-8')
+        expect('本番 DB URL 検知', check_secrets(r, ['pg_prod.txt'], False), 'PostgreSQL 認証情報付き接続 URL')
+
+        (r / 'pg_local.txt').write_text('TEST_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54330/postgres\n', encoding='utf-8')
+        expect('ローカル DB URL 許可', check_secrets(r, ['pg_local.txt'], False), None)
 
         (r / '.gitignore').write_text('# User data\n/users/\n', encoding='utf-8')
         expect('.gitignore アンカー OK', check_gitignore_anchored(r), None)
