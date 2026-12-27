@@ -16,4 +16,11 @@ describe("アカウントの削除", () => {
     const r = await api("/api/account/delete", { method: "POST", persona: "dev1", via: "cookie" });
     expect(r.status).toBe(409);
   });
+
+  it("管理者アカウントは削除できない(400)", async () => {
+    const rAal1 = await api("/api/account/delete", { method: "POST", persona: "adminTotp", via: "cookie" });
+    expect(rAal1.status).toBe(400);
+    const rAdmin = await api("/api/account/delete", { method: "POST", persona: "admin", via: "cookie" });
+    expect(rAdmin.status).toBe(400);
+  });
 });

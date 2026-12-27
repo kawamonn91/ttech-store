@@ -17,7 +17,7 @@ permissions:
 jobs:
   changes:
     name: changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       web: ${{ steps.filter.outputs.web }}
@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
 
-          changed="$(git -c core.quotepath=false diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          changed="$(git -c core.quotepath=false diff --name-only "$BASE_SHA"..."$HEAD_SHA" 2>/dev/null || git -c core.quotepath=false diff --name-only "$BASE_SHA" "$HEAD_SHA")"
           echo "Changed files:"
           echo "$changed"
           if echo "$changed" | grep -qE '^\.github/workflows/ci\.yml$'; then
@@ -61,8 +61,8 @@ jobs:
           fi
 
           has_match() { echo "$changed" | grep -qE "$1"; }
-          if has_match '^web/|^db/'; then echo "web=true"; else echo "web=false"; fi >> "$GITHUB_OUTPUT"
-          if has_match '^db/|^web/scripts/(db-reset|write-local-env)\.mjs$|^web/package-lock\.json$'; then echo "database=true"; else echo "database=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^web/|^db/|^workers/scan/'; then echo "web=true"; else echo "web=false"; fi >> "$GITHUB_OUTPUT"
+          if has_match '^db/|^web/scripts/(db-reset|db-migrate|write-local-env)\.mjs$|^web/package-lock\.json$'; then echo "database=true"; else echo "database=false"; fi >> "$GITHUB_OUTPUT"
           if has_match '^web/|^db/'; then echo "web_api=true"; else echo "web_api=false"; fi >> "$GITHUB_OUTPUT"
           if has_match '^store-app/|^\.github/actions/setup-android-sdk/'; then echo "android=true"; else echo "android=false"; fi >> "$GITHUB_OUTPUT"
           if has_match '^admin-app/|^\.github/actions/setup-android-sdk/'; then echo "admin_app=true"; else echo "admin_app=false"; fi >> "$GITHUB_OUTPUT"
@@ -71,12 +71,15 @@ jobs:
     name: Web (lint / test / build)
     needs: [changes]
     if: needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # 本番(Raspberry Pi)は NodeSource の node_24.x を毎晩の apt で更新しているので、24 系の最新で確認する
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
@@ -91,11 +94,13 @@ jobs:
 
   worker:
     name: APK scan worker (parser tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 24
@@ -121,12 +126,15 @@ jobs:
     name: Store app (unit tests / assemble)
     needs: [changes]
     if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: store-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -146,12 +154,15 @@ jobs:
     name: Admin app (unit tests / assemble)
     needs: [changes]
     if: needs.changes.outputs.admin_app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: admin-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -171,9 +182,12 @@ jobs:
     name: Database (migrations + pgTAP)
     needs: [changes]
     if: needs.changes.outputs.database == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 24
@@ -196,9 +210,12 @@ jobs:
     name: Web API tests (local PostgreSQL)
     needs: [changes]
     if: needs.changes.outputs.web_api == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: 24
@@ -229,6 +246,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     needs: [changes, web, worker, android, admin-app, database, web-api]
     if: always()
     steps:
