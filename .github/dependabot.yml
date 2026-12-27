@@ -31,3 +31,5 @@ updates:
     groups:
       admin-app:
         update-types: [minor, patch]
+        # store-app と同じく compileSdk 37.1 以上が要るため、上げるまではグループに混ぜない
+        exclude-patterns: ["androidx.compose:compose-bom"]
