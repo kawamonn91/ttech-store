@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /store-app
+    schedule:
+      interval: weekly
+  - package-ecosystem: gradle
+    directory: /admin-app
+    schedule:
+      interval: weekly

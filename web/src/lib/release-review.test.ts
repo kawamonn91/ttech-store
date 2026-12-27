@@ -133,7 +133,7 @@ describe("reviewScannedRelease: 要確認・却下", () => {
   });
 
   it("パッケージ名の不一致など基本チェックでの却下も、開発者に知らせる", async () => {
-    const fake = setup();
+    setup();
     const r = await reviewScannedRelease("rel-1", scan({ packageName: "com.other.app" }));
     expect(r).toMatchObject({ kind: "ok", status: "rejected", decision: null });
     expect(mails.map((m) => m.to[0])).toEqual(["kei@example.com"]);
@@ -151,7 +151,7 @@ describe("reviewScannedRelease: 要確認・却下", () => {
   });
 
   it("その他のDBエラーは例外にする(呼び出し側が 500 を返し、検査の再送で再試行できる)", async () => {
-    const fake = setup({ updateError: { message: "connection lost" } });
+    setup({ updateError: { message: "connection lost" } });
     await expect(reviewScannedRelease("rel-1", scan())).rejects.toMatchObject({ message: "connection lost" });
   });
 });
@@ -184,7 +184,7 @@ describe("reviewScannedRelease: 状態の確認・通知の失敗", () => {
 
   it("メールを送れなくても、審査結果の反映は成功する(通知は付随の処理)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 403, text: async () => "domain not verified" })));
-    const fake = setup();
+    setup();
     const r = await reviewScannedRelease("rel-1", scan());
     expect(r).toMatchObject({ kind: "ok", status: "published" });
     expect(console.warn).toHaveBeenCalled();

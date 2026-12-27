@@ -3,5 +3,11 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
-  test: { include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"] },
+  test: {
+    include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
+    coverage: {
+      provider: "v8",
+      thresholds: { lines: 69, functions: 60, statements: 67, branches: 65 },
+    },
+  },
 });
