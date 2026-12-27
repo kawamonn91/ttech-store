@@ -1,10 +1,13 @@
-# マイナー・パッチ更新はまとめて1本の PR にする（メジャー更新は1つずつ）。自動マージはしない（auto-merge.yml）
+# マイナー・パッチ更新はまとめて1本の PR にし、CI が通れば自動でマージする（dependabot-auto-merge.yml）。メジャー更新は人がマージする。
+# 公開から7日たった版だけを取り込む（乗っ取られた版を避けるため。脆弱性の修正は待たない）
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         update-types: [minor, patch]
@@ -12,6 +15,8 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       web:
         update-types: [minor, patch]
@@ -19,6 +24,8 @@ updates:
     directory: /store-app
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       store-app:
         update-types: [minor, patch]
@@ -26,6 +33,8 @@ updates:
     directory: /admin-app
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       admin-app:
         update-types: [minor, patch]

@@ -115,6 +115,7 @@ jobs:
           python3 .github/scripts/followups.py --self-test
           python3 .github/scripts/jira-status.py --self-test
           python3 .github/scripts/repo-guard.py --self-test
+          python3 .github/scripts/dependabot-auto-merge.py --self-test
           python3 .github/scripts/repo-guard.py \
             --check-actions-sha \
             --check-secrets \
