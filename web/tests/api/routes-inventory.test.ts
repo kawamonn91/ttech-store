@@ -4,9 +4,17 @@ import { describe, expect, it } from "vitest";
 import { webRoot } from "../support/env";
 import { MATRIX } from "./authz-matrix";
 
-const API_ROOT = path.join(webRoot, "src", "app", "api");
-/** 表で網羅しないルート。Better Auth の内部のルート(中身は Better Auth が決める)は、ログインのテスト(tests/api/auth/)で確かめる */
+const APP_ROOT = path.join(webRoot, "src", "app");
+const API_ROOT = path.join(APP_ROOT, "api");
+/** 表で網羅しないルート。Better Auth の内部のルート(中身は Better Auth が決める)は、ログインのテスト(tests/api/flows/auth.test.ts / pages.test.ts)で確かめる */
 const EXCLUDED = new Set(["auth/[...all]"]);
+/** /api/ 以外の Route Handler（pages.test.ts / media.test.ts / auth/callback で検証） */
+const NON_API_COVERED = new Set([
+  "GET auth/callback",
+  "GET download/pdf-ja",
+  "GET download/store",
+  "GET media/app/[...path]",
+]);
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -27,6 +35,15 @@ function inventory(): string[] {
   }).sort();
 }
 
+function nonApiInventory(): string[] {
+  return routeFiles(APP_ROOT).flatMap((file) => {
+    const rel = path.relative(APP_ROOT, path.dirname(file)).split(path.sep).join("/");
+    if (rel === "api" || rel.startsWith("api/")) return [];
+    const methods = [...readFileSync(file, "utf8").matchAll(/export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => m[1]);
+    return methods.map((m) => `${m} ${rel}`);
+  }).sort();
+}
+
 describe("権限の表の漏れ", () => {
   it("すべてのルートとメソッドが、表に1行以上ある", () => {
     const covered = new Set(MATRIX.map((r) => `${r.method} ${r.route}`));
@@ -36,5 +53,9 @@ describe("権限の表の漏れ", () => {
   it("表に、存在しないルートが無い", () => {
     const all = new Set(inventory());
     expect([...new Set(MATRIX.map((r) => `${r.method} ${r.route}`))].filter((x) => !all.has(x))).toEqual([]);
+  });
+
+  it("非 /api/ の Route Handler がすべて把握されている", () => {
+    expect(nonApiInventory().filter((x) => !NON_API_COVERED.has(x))).toEqual([]);
   });
 });

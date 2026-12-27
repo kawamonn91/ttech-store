@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PersonaKey } from "../support/fixtures";
-import { BASE_URL, credential, fixtures, localAuthDriver, resetFixtures } from "../support/http";
+import { api, BASE_URL, credential, fixtures, localAuthDriver, resetFixtures } from "../support/http";
 import { diaryDriver, type DiaryDriver } from "../scenarios/diary";
 
 /**
@@ -153,6 +153,33 @@ describe("日記(api)", () => {
       const err = await d.createEntry("banned", { body: "BAN 中の投稿", visibility: "public" }).catch((e) => e);
       expect(err).toBeInstanceOf(Error);
       expect((err as { status: number }).status).toBeGreaterThanOrEqual(400);
+    });
+
+    it("D-14 他人の友達関係は削除できず DB 行が維持される", async () => {
+      const fx = fixtures();
+      const res = await api(`/api/v1/diary/friendships/${fx.diary.user1User2FriendshipId}`, {
+        method: "DELETE",
+        persona: "user3",
+        via: "bearer",
+      });
+      expect([204, 403, 404]).toContain(res.status);
+      const list = await d.friendships("user1");
+      expect(list.some((f) => f.id === fx.diary.user1User2FriendshipId)).toBe(true);
+    });
+
+    it("D-15 他人の投稿 ID を指定した PUT /api/v1/diary/entries では元の投稿が上書きされない", async () => {
+      const fx = fixtures();
+      const putRes = await api("/api/v1/diary/entries", {
+        method: "PUT",
+        persona: "user3",
+        via: "bearer",
+        body: [{ id: fx.diary.user1PublicEntryId, entry_date: "2026-01-01", body: "改ざん", visibility: "public" }],
+      });
+      expect(putRes.status).toBeLessThan(500);
+      const rows = await d.timeline("user1");
+      const target = rows.find((e) => e.id === fx.diary.user1PublicEntryId);
+      expect(target).toBeTruthy();
+      expect(target?.body).not.toBe("改ざん");
     });
   });
 });

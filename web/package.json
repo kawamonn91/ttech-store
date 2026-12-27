@@ -13,6 +13,7 @@
     "stack:start": "docker compose -f ../db/compose.yml up -d --build --wait && node scripts/db-reset.mjs",
     "stack:stop": "docker compose -f ../db/compose.yml down -v",
     "test:db": "node scripts/db-reset.mjs && docker compose -f ../db/compose.yml exec -T db sh -c \"psql -q -U postgres -d postgres -c 'create extension if not exists pgtap' && pg_prove -U postgres -d postgres /tests/*.test.sql\"",
+    "test:db-rollback": "node scripts/db-rollback-test.mjs",
     "test:api": "vitest run --config vitest.api.config.ts",
     "test:smoke": "vitest run --config vitest.smoke.config.ts",
     "local-env": "node scripts/write-local-env.mjs",

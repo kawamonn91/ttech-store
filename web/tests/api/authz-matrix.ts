@@ -51,7 +51,7 @@ export const MATRIX: MatrixRow[] = [
   ...adminRows("admin/developers", "GET", { path: () => "/api/admin/developers" }),
   ...adminRows("admin/developers/[userId]", "POST", { path: (fx) => `/api/admin/developers/${fx.personas.dev2.id}`, body: () => ({ status: "suspended" }), destructive: true }),
   ...adminRows("admin/diary/entries", "GET", { path: () => "/api/admin/diary/entries" }),
-  ...adminRows("admin/diary/entries/[id]", "DELETE", { path: (fx) => `/api/admin/diary/entries/${fx.diary.user1PublicEntryId}`, destructive: true }),
+  ...adminRows("admin/diary/entries/[id]", "DELETE", { path: (fx) => `/api/admin/diary/entries/${fx.diary.user1PublicEntryId}`, destructive: true, resetEach: true }),
   ...adminRows("admin/overview", "GET", { path: () => "/api/admin/overview" }),
   ...adminRows("admin/private-apps", "GET", { path: () => "/api/admin/private-apps" }),
   ...adminRows("admin/private-apps/[releaseId]/download", "POST", { path: (fx) => `/api/admin/private-apps/${fx.apps.adminOnly.publishedReleaseId}/download` }),
@@ -67,7 +67,7 @@ export const MATRIX: MatrixRow[] = [
   ...adminRows("admin/users/[id]/unban", "POST", { path: (fx) => `/api/admin/users/${fx.personas.banned.id}/unban`, destructive: true }),
 
   // ---------------------------------------------------------------- 開発者(Cookie のみ)
-  row("developer/apps", "POST", "cookie", { path: () => "/api/developer/apps", body: () => ({ packageName: "test.matrix.newapp", name: "表のアプリ" }), destructive: true }),
+  row("developer/apps", "POST", "cookie", { path: () => "/api/developer/apps", body: () => ({ packageName: "test.matrix.newapp", name: "表のアプリ" }), destructive: true, resetEach: true }),
   row("developer/apps/[id]", "PATCH", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}`, body: () => ({ name: "名前を変えた" }), destructive: true }),
   row("developer/apps/[id]/media", "POST", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/media`, form: "icon", destructive: true }),
   row("developer/apps/[id]/media", "DELETE", "cookie", { path: (fx) => `/api/developer/apps/${fx.apps.published.id}/media`, body: (fx) => ({ path: `${fx.apps.published.id}/screenshot-1.png` }), destructive: true }),
@@ -90,7 +90,7 @@ export const MATRIX: MatrixRow[] = [
   row("v1/diary/entries", "PUT", "bearer", { path: () => "/api/v1/diary/entries", body: () => [{ id: crypto.randomUUID(), entry_date: "2026-01-01", body: "復元", visibility: "private" }], destructive: true }),
   row("v1/diary/entries/[id]", "DELETE", "bearer", { path: (fx) => `/api/v1/diary/entries/${fx.diary.user1PublicEntryId}`, destructive: true }),
   row("v1/diary/friendships", "GET", "bearer", { path: () => "/api/v1/diary/friendships" }),
-  row("v1/diary/friendships", "POST", "bearer", { path: () => "/api/v1/diary/friendships", body: (fx) => ({ addressee_id: fx.personas.user4.id }), destructive: true }),
+  row("v1/diary/friendships", "POST", "bearer", { path: () => "/api/v1/diary/friendships", body: (fx) => ({ addressee_id: fx.personas.user4.id }), destructive: true, resetEach: true }),
   row("v1/diary/friendships/[id]", "PATCH", "bearer", { path: (fx) => `/api/v1/diary/friendships/${fx.diary.user1User2FriendshipId}`, body: () => ({ status: "declined" }), destructive: true }),
   row("v1/diary/friendships/[id]", "DELETE", "bearer", { path: (fx) => `/api/v1/diary/friendships/${fx.diary.user1User2FriendshipId}`, destructive: true }),
   row("v1/diary/me", "GET", "bearer", { path: () => "/api/v1/diary/me" }),
