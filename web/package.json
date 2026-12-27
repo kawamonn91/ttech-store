@@ -43,7 +43,7 @@
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "kysely-codegen": "^0.20.0",
     "tailwindcss": "^4",
     "typescript": "^5",
