@@ -3,6 +3,8 @@ name: ci
 on:
   push:
     branches: [main]
+  # GITHUB_TOKEN による自動マージでは push の CI が起動しないため、auto-merge.yml から main に対して起動する
+  workflow_dispatch:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]

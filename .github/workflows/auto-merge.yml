@@ -22,7 +22,7 @@ jobs:
       contents: write
       pull-requests: write
       checks: read
-      # auto-release.yml を呼ぶため（GITHUB_TOKEN によるマージでは、マージを起点にしたワークフローが動かない）
+      # ci.yml と auto-release.yml を呼ぶため（GITHUB_TOKEN によるマージでは、マージを起点にしたワークフローが動かない）
       actions: write
     concurrency:
       group: auto-merge-${{ github.repository }}
@@ -68,8 +68,9 @@ jobs:
           fi
 
           auto_release_failed=false
+          main_ci_failed=false
           for PR in "${candidates[@]}"; do
-            meta="$(gh pr view "$PR" --json state,isDraft,baseRefName,headRefOid,headRepository)"
+            meta="$(gh pr view "$PR" --json state,isDraft,baseRefName,headRefOid,headRepository,author)"
             state="$(jq -r '.state' <<< "$meta")"
             draft="$(jq -r '.isDraft' <<< "$meta")"
             base="$(jq -r '.baseRefName' <<< "$meta")"
@@ -79,6 +80,13 @@ jobs:
               echo "PR #$PR スキップ: state=$state draft=$draft base=$base repo=$head_repo"
               continue
             fi
+            author="$(jq -r '.author.login // ""' <<< "$meta")"
+            case "$author" in
+              app/dependabot | dependabot | "dependabot[bot]")
+                echo "PR #$PR スキップ: Dependabot の PR は自動マージしません（人が確かめてマージする）"
+                continue
+                ;;
+            esac
             if [ "$RUN_EVENT" = "pull_request" ] && [ "$head" != "$HEAD_SHA" ]; then
               echo "PR #$PR スキップ: head=$head (expected $HEAD_SHA)"
               continue
@@ -105,6 +113,11 @@ jobs:
               exit 1
             fi
 
+            # main の CI を起動する（本番への反映は、main のコミットの build が通るのを待つ）
+            if ! gh workflow run ci.yml --ref main; then
+              echo "::error::PR #$PR のマージ後の main の CI を起動できませんでした（gh workflow run ci.yml --ref main で起動する）"
+              main_ci_failed=true
+            fi
             # GITHUB_TOKEN による自動マージでは pull_request_target が発火しないため、ここで実行する
             PR_NUMBER="$PR" python3 .github/scripts/followups.py || echo "::warning::PR #$PR の followups.py 実行でエラーが発生しました"
             JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || echo "::warning::PR #$PR の jira-status.py 実行でエラーが発生しました"
@@ -114,6 +127,6 @@ jobs:
               auto_release_failed=true
             fi
           done
-          if [ "$auto_release_failed" = "true" ]; then
+          if [ "$auto_release_failed" = "true" ] || [ "$main_ci_failed" = "true" ]; then
             exit 1
           fi
