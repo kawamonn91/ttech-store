@@ -46,7 +46,7 @@
     "eslint-config-next": "16.5.3",
     "kysely-codegen": "^0.20.0",
     "tailwindcss": "^4",
-    "typescript": "^5",
+    "typescript": "^7",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
