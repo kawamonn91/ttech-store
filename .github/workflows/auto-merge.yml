@@ -67,6 +67,7 @@ jobs:
             exit 0
           fi
 
+          auto_release_failed=false
           for PR in "${candidates[@]}"; do
             meta="$(gh pr view "$PR" --json state,isDraft,baseRefName,headRefOid,headRepository)"
             state="$(jq -r '.state' <<< "$meta")"
@@ -108,5 +109,11 @@ jobs:
             PR_NUMBER="$PR" python3 .github/scripts/followups.py || echo "::warning::PR #$PR の followups.py 実行でエラーが発生しました"
             JIRA_EVENT=merged PR_NUMBER="$PR" python3 .github/scripts/jira-status.py || echo "::warning::PR #$PR の jira-status.py 実行でエラーが発生しました"
             # versionCode を上げた PR なら、リリース版を作ってストアへ自動公開する（docs/release.md の「自動公開」）
-            gh workflow run auto-release.yml --ref main -f pr="$PR" || echo "::warning::PR #$PR の auto-release の起動に失敗しました"
+            if ! gh workflow run auto-release.yml --ref main -f pr="$PR"; then
+              echo "::error::PR #$PR の auto-release の起動に失敗しました"
+              auto_release_failed=true
+            fi
           done
+          if [ "$auto_release_failed" = "true" ]; then
+            exit 1
+          fi

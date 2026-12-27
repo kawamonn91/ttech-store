@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let sessionUser: { id: string; email: string | null; aal: "aal1" } | null;
+let profileRole: string;
 let appCount: number;
 let deleteFails: boolean;
 let r2Keys: string[];
@@ -21,12 +22,14 @@ import { POST } from "./route";
 let fake: FakeDb;
 beforeEach(() => {
   sessionUser = { id: "user-1", email: "a@example.com", aal: "aal1" };
+  profileRole = "user";
   appCount = 0;
   deleteFails = false;
   r2Keys = [];
   r2Deleted.length = 0;
   fake = installFakeDb({
     results: {
+      "profiles.select": () => ({ role: profileRole }),
       "apps.select": () => ({ count: appCount }),
       "ba_user.delete": () => {
         if (deleteFails) throw new Error("boom");
@@ -44,6 +47,15 @@ describe("POST /api/account/delete", () => {
     const res = await POST();
     expect(res.status).toBe(401);
     expect(deletedIds()).toEqual([]);
+  });
+
+  it("管理者アカウントは400で削除しない", async () => {
+    profileRole = "admin";
+    r2Keys = ["media/diary-media/diary/user-1/a.jpg"];
+    const res = await POST();
+    expect(res.status).toBe(400);
+    expect(deletedIds()).toEqual([]);
+    expect(r2Deleted).toEqual([]);
   });
 
   it("アプリが残っていれば409で削除しない", async () => {
