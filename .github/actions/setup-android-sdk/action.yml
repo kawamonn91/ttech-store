@@ -1,10 +1,9 @@
 name: Setup Android SDK 37
-description: Install Android SDK platform 37.0 and build-tools 37.0.0 with android-37 alias
+description: Install Android SDK platform 37.1 and build-tools 37.0.0
 runs:
   using: composite
   steps:
     # android-actions/setup-android@v3 は新しい SDK ライセンスで失敗することがあるため sdkmanager を直接使う。
-    # AGP の compileSdk = 37 が探す "android-37" フォルダを "android-37.0" から複製する。
     - name: Add Android cmdline-tools to PATH
       shell: bash
       run: echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
@@ -14,7 +13,4 @@ runs:
     - name: Install SDK platform used by compileSdk
       shell: bash
       run: |
-        sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-        if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
-          cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
-        fi
+        sdkmanager "platforms;android-37.1" "build-tools;37.0.0"

@@ -22,8 +22,6 @@ updates:
     groups:
       store-app:
         update-types: [minor, patch]
-        # compileSdk 37.1 以上が要るため、上げるまではグループに混ぜない（混ぜるとグループ全体の build が落ちる）
-        exclude-patterns: ["androidx.compose:compose-bom", "io.coil-kt.coil3:*"]
   - package-ecosystem: gradle
     directory: /admin-app
     schedule:
@@ -31,5 +29,3 @@ updates:
     groups:
       admin-app:
         update-types: [minor, patch]
-        # store-app と同じく compileSdk 37.1 以上が要るため、上げるまではグループに混ぜない
-        exclude-patterns: ["androidx.compose:compose-bom"]
