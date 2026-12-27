@@ -46,7 +46,9 @@ plugins {
 
 android {
     namespace = "com.kawamonn.store"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.kawamonn.store"
