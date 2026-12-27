@@ -5,12 +5,13 @@ dependabot-auto-merge.yml から main の版が呼ばれる。PR のコードは
 次のどれかに当たる PR はマージせず、人に任せる。
   - Dependabot が作った PR でない、下書き、main 向けでない、CI のあとに中身が変わった
   - Dependabot のほかの人のコミット（競合の手直しや「Update branch」を含む）が入っている、署名が確かめられない
-  - メジャー更新、または 0.x のマイナー更新（互換性の約束がない）を含む
+  - メジャー更新、または 0.x のマイナー更新（互換性の約束がない）を含む（ALLOW_MAJOR=1 のときはマージする）
   - MANUAL_PATHS（空白区切りの、人が確かめる場所）を変える
   - build が通っていない、ほかのチェックが失敗しているか終わっていない
 
-環境変数: GH_REPO、PR（か HEAD_BRANCH）、HEAD_SHA（省くと PR の先頭）、MANUAL_PATHS、CI_BASE_INPUT（1 なら ci.yml に base を渡す）、
-BLOG_PATH（変わったら deploy-workers.yml を動かす場所）、DRY_RUN（1 ならマージの手前で止める）
+環境変数: GH_REPO、PR（か HEAD_BRANCH）、HEAD_SHA（省くと PR の先頭）、MANUAL_PATHS、ALLOW_MAJOR、
+CI_BASE_INPUT（1 なら ci.yml に base を渡す）、BLOG_PATH（変わったら deploy-workers.yml を動かす場所）、
+DRY_RUN（1 ならマージの手前で止める）
 使い方: python3 .github/scripts/dependabot-auto-merge.py  /  --self-test
 """
 import json
@@ -35,7 +36,7 @@ def parse_updates(message):
     return out
 
 
-def reason_to_skip(pr, commits, files, checks, head_sha, repo, manual_paths):
+def reason_to_skip(pr, commits, files, checks, head_sha, repo, manual_paths, allow_major=False):
     """自動でマージしない理由。マージしてよければ None"""
     if pr['user']['login'] != BOT:
         return 'Dependabot の PR ではない'
@@ -56,6 +57,8 @@ def reason_to_skip(pr, commits, files, checks, head_sha, repo, manual_paths):
             return f"更新の種類を読めない（{c['sha'][:7]}）"
         updates += found
     for name, version, kind in updates:
+        if allow_major:
+            break
         if kind not in ('version-update:semver-minor', 'version-update:semver-patch'):
             return f'メジャー更新か、種類の分からない更新を含む（{name} {version}）'
         if kind.endswith('minor') and re.match(r'v?0\.', version):
@@ -79,8 +82,24 @@ def gh(*args):
 
 
 def pages(path, key=None):
+    return merge_pages(gh('api', '--paginate', path), key)
+
+
+def decode_pages(text):
+    # gh の --slurp は 2.48 から。CI の機械の gh（2.46）でも動くように、続けて並んだ JSON を自分で読む
+    out, decoder, i = [], json.JSONDecoder(), 0
+    text = text.strip()
+    while i < len(text):
+        page, i = decoder.raw_decode(text, i)
+        out.append(page)
+        while i < len(text) and text[i].isspace():
+            i += 1
+    return out
+
+
+def merge_pages(text, key=None):
     out = []
-    for page in json.loads(gh('api', '--paginate', '--slurp', path)):
+    for page in decode_pages(text):
         out += page[key] if key else page
     return out
 
@@ -110,7 +129,8 @@ def main():
     commits = pages(f'{base}/pulls/{number}/commits?per_page=100')
     files = [f['filename'] for f in pages(f'{base}/pulls/{number}/files?per_page=100')]
     checks = pages(f'{base}/commits/{head}/check-runs?per_page=100', 'check_runs')
-    reason = reason_to_skip(pr, commits, files, checks, head, repo, os.environ.get('MANUAL_PATHS', '').split())
+    reason = reason_to_skip(pr, commits, files, checks, head, repo, os.environ.get('MANUAL_PATHS', '').split(),
+                            os.environ.get('ALLOW_MAJOR') == '1')
     if reason:
         say(f'PR #{number} は自動でマージしません: {reason}')
         return 0
@@ -128,6 +148,9 @@ def main():
             return 0
         if now.get('mergeable') is False:
             say(f'PR #{number} は main と競合しています（Dependabot が作り直すのを待つ）')
+            return 0
+        if now.get('mergeable_state') == 'behind':
+            say(f'PR #{number} は main に追いついていません（Dependabot が作り直すのを待つ）')
             return 0
         print(e.stderr, file=sys.stderr)
         say(f'PR #{number} のマージに失敗しました')
@@ -170,14 +193,17 @@ def self_test():
     assert parse_updates(good['commit']['message']) == [('@a/b', '1.2.3', 'version-update:semver-patch'), ('c', '19.3.1', 'version-update:semver-minor')]
     passed = [check(1, 'build', 'cancelled'), check(2, 'build', 'success'), check(3, 'android', 'skipped'), check(4, 'pr-format', 'failure')]
 
-    def judge(p=None, commits=None, files=('web/package.json',), checks=None, head='h'):
-        return reason_to_skip(p or pr(), commits or [good], list(files), passed if checks is None else checks, head, 'o/r', ['apps/manual/'])
+    def judge(p=None, commits=None, files=('web/package.json',), checks=None, head='h', major=False):
+        return reason_to_skip(p or pr(), commits or [good], list(files), passed if checks is None else checks, head, 'o/r', ['apps/manual/'], major)
 
     cases = [
         ('マイナーとパッチ', judge(), True),
         ('0.x のパッチ', judge(commits=[commit(msg(('a', '0.24.3', 'patch')))]), True),
         ('0.x のマイナー', judge(commits=[commit(msg(('a', '0.25.0', 'minor')))]), False),
         ('メジャーが混ざる', judge(commits=[commit(msg(('a', '1.0.1', 'patch'), ('b', '2.0.0', 'major')))]), False),
+        ('メジャーも許す', judge(commits=[commit(msg(('b', '2.0.0', 'major')))], major=True), True),
+        ('メジャーを許しても build の失敗は止める', judge(checks=[check(1, 'build', 'failure')], major=True), False),
+        ('メジャーを許しても人のコミットは止める', judge(commits=[good, commit('fix', login='someone')], major=True), False),
         ('種類が読めない', judge(commits=[commit('Bump a')]), False),
         ('人のコミット', judge(commits=[good, commit('fix', login='someone')]), False),
         ('署名なし', judge(commits=[commit(good['commit']['message'], verified=False)]), False),
@@ -190,6 +216,8 @@ def self_test():
         ('build がない', judge(checks=[]), False),
         ('ほかのチェックが途中', judge(checks=passed + [check(9, 'android', None)]), False),
     ]
+    assert decode_pages('{"a": 1}\n{"a": 2}') == [{'a': 1}, {'a': 2}]
+    assert merge_pages('[1, 2]\n[3]') == [1, 2, 3] and merge_pages('{"k": [1]}{"k": [2]}', 'k') == [1, 2] and merge_pages('') == []
     bad = [(name, got) for name, got, merge in cases if (got is None) != merge]
     assert not bad, bad
     print(f'dependabot-auto-merge self-test: OK（{len(cases)} 件）')
