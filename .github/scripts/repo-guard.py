@@ -33,7 +33,7 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ('Stripe 本番キー', re.compile(r'\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b')),
     (
         'PostgreSQL 認証情報付き接続 URL',
-        re.compile(r'postgres(?:ql)?://[^/\s:@]+:[^/\s@]+@(?!(?:127\.0\.0\.1|localhost|db|postgres)(?:[:/\s]|$))[^/\s:@]+'),
+        re.compile(r'postgres(?:ql)?://[^/\s:@]+:(?![${…<*])[^/\s@${}]+@(?!(?:127\.0\.0\.1|localhost|db|postgres|host)(?:[:/\s]|$))[^/\s:@$]+'),
     ),
 ]
 
@@ -274,6 +274,9 @@ def self_test() -> None:
 
         (r / 'pg_local.txt').write_text('TEST_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54330/postgres\n', encoding='utf-8')
         expect('ローカル DB URL 許可', check_secrets(r, ['pg_local.txt'], False), None)
+
+        (r / 'pg_env.txt').write_text('DATABASE_URL=postgres://rem_app:${DB_APP_PASSWORD}@${DB_HOST:-shared}:5432/db\n', encoding='utf-8')
+        expect('環境変数参照 DB URL 許可', check_secrets(r, ['pg_env.txt'], False), None)
 
         (r / '.gitignore').write_text('# User data\n/users/\n', encoding='utf-8')
         expect('.gitignore アンカー OK', check_gitignore_anchored(r), None)
