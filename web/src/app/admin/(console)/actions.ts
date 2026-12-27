@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ensureAdminDeveloper } from "@/lib/admin";
 import { DEVELOPER_LIMITS, PACKAGE_RE, SLUG_RE } from "@/lib/app-rules";
-import { withDb, isUniqueViolation } from "@/lib/db";
+import { withDb, isUniqueViolation, isUuid } from "@/lib/db";
 import { ModerationError, setAppStatus as setAppStatusWithAudit } from "@/lib/moderation";
 import { getAdminUser } from "@/lib/admin";
 
@@ -78,6 +78,7 @@ async function tryUpdate(run: () => Promise<unknown>): Promise<ActionState | nul
 
 export async function updateApp(appId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   await requireAdminOrThrow();
+  if (!isUuid(appId)) return { error: "不正なアプリIDです" };
   const parsed = AppFields.omit({ slug: true, packageName: true }).safeParse(formToObject(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const f = parsed.data;
@@ -112,6 +113,7 @@ export async function setAppStatus(appId: string, status: "published" | "suspend
 
 export async function setFeatured(appId: string, featured: boolean): Promise<ActionState> {
   await requireAdminOrThrow();
+  if (!isUuid(appId)) return { error: "不正なアプリIDです" };
   const failed = await tryUpdate(() => withDb((trx) => trx.updateTable("apps").set({ featured }).where("id", "=", appId).execute()));
   if (failed) return failed;
   revalidatePath(`/admin/apps/${appId}`);
