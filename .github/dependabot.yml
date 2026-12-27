@@ -20,6 +20,13 @@ updates:
     groups:
       web:
         update-types: [minor, patch]
+    ignore:
+      # Node の型は、使っている Node の版に合わせる。Node を上げるときに手で上げる
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint 等が TypeScript 7 に追従するまでメジャー更新を止める
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: gradle
     directory: /store-app
     schedule:
