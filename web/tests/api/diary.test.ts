@@ -176,7 +176,9 @@ describe("日記(api)", () => {
         body: [{ id: fx.diary.user1PublicEntryId, entry_date: "2026-01-01", body: "改ざん", visibility: "public" }],
       });
       expect(putRes.status).toBeLessThan(500);
-      const rows = await d.timeline("user1");
+      const tl = await api("/api/v1/diary/entries?scope=timeline", { persona: "user1", via: "bearer" });
+      expect(tl.status).toBe(200);
+      const rows = (tl.json?.items ?? tl.json ?? []) as Array<{ id: string; body?: string }>;
       const target = rows.find((e) => e.id === fx.diary.user1PublicEntryId);
       expect(target).toBeTruthy();
       expect(target?.body).not.toBe("改ざん");

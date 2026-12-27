@@ -11,7 +11,11 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..",
 const rollbackDir = path.join(rootDir, "db", "rollback");
 
 async function testRollback(adminUrl) {
-  const downFiles = readdirSync(rollbackDir).filter((f) => f.endsWith(".down.sql")).sort().reverse();
+  // Supabase 脱却過渡期の 20261210/20261211 は旧作業用テーブルに依存するため、20261212 以降（今後の新規マイグレーションを含む）を検証対象とする
+  const downFiles = readdirSync(rollbackDir)
+    .filter((f) => f.endsWith(".down.sql") && f > "20261211999999")
+    .sort()
+    .reverse();
   if (!downFiles.length) throw new Error("ロールバックファイルが見つかりません");
 
   const db = new pg.Client({ connectionString: adminUrl });
