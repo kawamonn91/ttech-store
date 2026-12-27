@@ -1,18 +1,33 @@
+# マイナー・パッチ更新はまとめて1本の PR にする（メジャー更新は1つずつ）。自動マージはしない（auto-merge.yml）
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
     schedule:
       interval: weekly
+    groups:
+      web:
+        update-types: [minor, patch]
   - package-ecosystem: gradle
     directory: /store-app
     schedule:
       interval: weekly
+    groups:
+      store-app:
+        update-types: [minor, patch]
+        # compileSdk 37.1 以上が要るため、上げるまではグループに混ぜない（混ぜるとグループ全体の build が落ちる）
+        exclude-patterns: ["androidx.compose:compose-bom", "io.coil-kt.coil3:*"]
   - package-ecosystem: gradle
     directory: /admin-app
     schedule:
       interval: weekly
+    groups:
+      admin-app:
+        update-types: [minor, patch]
